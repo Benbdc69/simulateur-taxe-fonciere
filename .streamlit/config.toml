@@ -1,7 +1,23 @@
+[server]
+enableStaticServing = true
+
 [theme]
 base = "light"
-primaryColor = "#246A9D"
-backgroundColor = "#F6F9FC"
+primaryColor = "#0E3047"
+backgroundColor = "#FAFAF7"
 secondaryBackgroundColor = "#FFFFFF"
-textColor = "#153957"
-font = "sans serif"
+textColor = "#0E3047"
+borderColor = "#C8D3D1"
+showWidgetBorder = true
+font = "Lexend, sans-serif"
+headingFont = "Lexend, sans-serif"
+
+[[theme.fontFaces]]
+family = "Lexend"
+url = "app/static/fonts/Lexend-Regular.ttf"
+weight = "400"
+
+[[theme.fontFaces]]
+family = "Lexend"
+url = "app/static/fonts/Lexend-Bold.ttf"
+weight = "700"

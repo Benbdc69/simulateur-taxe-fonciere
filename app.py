@@ -2,16 +2,12 @@
 from __future__ import annotations
 import os
 import streamlit as st
+from identite_axens import IDENTITE_AXENS, LOGO_AXENS
 from securite import verification_mot_de_passe
 from session_calcul import bouton_nouveau_calcul
 
 st.set_page_config(page_title="Simulateur TF | Axens", page_icon="🏢",layout="wide",initial_sidebar_state="collapsed")
-st.markdown("""<style>
-.block-container{max-width:1120px}
-.stApp [data-testid="stMainBlockContainer"]{padding-top:5.5rem}
-h1,h2,h3{letter-spacing:-.02em}
-[data-testid="stMetric"]{border-radius:14px;padding:14px;border:1px solid #d7e2ec}
-</style>""",unsafe_allow_html=True)
+st.html(IDENTITE_AXENS / 'interface.css')
 
 if os.environ.get('TF_LOCAL_MODE') != '1':
     def get_secret(key):
@@ -22,6 +18,7 @@ if os.environ.get('TF_LOCAL_MODE') != '1':
         st.error("Accès fermé : le mot de passe de l'application n'a pas été configuré dans les secrets d'hébergement.")
         st.stop()
     if not st.session_state.get('_acces_valide',False):
+        st.image(str(LOGO_AXENS), width=135)
         st.title('Accès au simulateur')
         st.write('Application réservée aux personnes qui disposent du code d’accès communiqué par son administrateur.')
         with st.form('connexion',clear_on_submit=True):
@@ -53,10 +50,13 @@ pages=[
 pg=st.navigation(pages,position='hidden')
 st.session_state['_navigation_portail'] = True
 if pg.title != 'Accueil':
-    retour, nouveau, _ = st.columns([1.2, 1.2, 3])
-    with retour:
-        if st.button('Retour à l’accueil', icon='🏠', key='retour_accueil'):
-            st.switch_page('accueil.py')
-    with nouveau:
-        bouton_nouveau_calcul(dans_portail=True)
+    with st.container(key='axens-navigation'):
+        logo, retour, nouveau = st.columns([3, 1.55, 1.35], vertical_alignment='center')
+        with logo:
+            st.image(str(LOGO_AXENS), width=115)
+        with retour:
+            if st.button('Retour à l’accueil', icon='🏠', key='retour_accueil'):
+                st.switch_page('accueil.py')
+        with nouveau:
+            bouton_nouveau_calcul(dans_portail=True)
 pg.run()

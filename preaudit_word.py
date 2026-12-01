@@ -2,7 +2,6 @@
 
 from decimal import Decimal, ROUND_HALF_UP
 from io import BytesIO
-from pathlib import Path
 
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -10,14 +9,10 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
+from identite_axens import BLEU_AXENS, GRIS_AXENS, IVOIRE_AXENS, LOGO_AXENS, POLICE_AXENS
 from montants import euro_arrondi
 from moteur import COEFF_SURFACES, TAXES_AVANT_2021
 
-
-LOGO_AXENS = Path(__file__).resolve().parent / 'data' / 'identite_axens' / 'logo.png'
-BLEU_AXENS = '0E3047'
-GRIS_AXENS = '5F6E6C'
-IVOIRE_AXENS = 'EEEDE3'
 
 VENTILATIONS = {
     'inconnue': 'Ventilation à confirmer',
@@ -140,7 +135,7 @@ def _table(document, titres, lignes, largeurs, colonnes_numeriques):
         for index, (cellule, valeur, largeur) in enumerate(zip(ligne.cells, valeurs, largeurs)):
             cellule.width = Cm(largeur)
             trame = OxmlElement('w:shd')
-            trame.set(qn('w:fill'), fond)
+            trame.set(qn('w:fill'), fond.lstrip('#'))
             cellule._tc.get_or_add_tcPr().append(trame)
             paragraphe = cellule.paragraphs[0]
             paragraphe.paragraph_format.space_before = Pt(3)
@@ -169,9 +164,9 @@ def _mise_en_page(doc):
         ('Caption', 8.5, GRIS_AXENS, False, 7, 3),
     ):
         style = doc.styles[nom]
-        style.font.name = 'Lexend'
+        style.font.name = POLICE_AXENS
         style.font.size = Pt(taille)
-        style.font.color.rgb = RGBColor.from_string(couleur)
+        style.font.color.rgb = RGBColor.from_string(couleur.lstrip('#'))
         style.font.bold = gras
         polices = style.element.rPr.rFonts
         for attribut in ('asciiTheme', 'hAnsiTheme', 'eastAsiaTheme', 'cstheme'):
@@ -200,6 +195,7 @@ def _mise_en_page(doc):
 def creer_word_preaudit(evaluation, audit):
     doc = Document()
     doc.core_properties.title = 'Pré-audit de taxe foncière'
+    doc.core_properties.author = 'Axens'
     _mise_en_page(doc)
 
     analyse = evaluation['analyse']

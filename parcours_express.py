@@ -192,10 +192,6 @@ def finaliser(candidat, categorie, surfaces, annee, construction_nouvelle=False,
 st.markdown('''<style>
 .block-container{max-width:980px;padding-top:2rem;padding-bottom:4rem}
 section[data-testid="stSidebar"]{display:none}
-/* Les boutons sont pilotés par primaryColor ; ce style sert de filet de sécurité
-   si le thème n'a pas encore été rechargé sur le serveur. */
-div.stButton > button[kind="primary"],div.stFormSubmitButton > button[kind="primary"]{background:#246A9D!important;border-color:#246A9D!important;color:#FFFFFF!important}
-div.stButton > button[kind="primary"]:hover,div.stFormSubmitButton > button[kind="primary"]:hover{background:#164C79!important;border-color:#164C79!important}
 </style>''',unsafe_allow_html=True)
 bouton_nouveau_calcul()
 def afficher_saisie():

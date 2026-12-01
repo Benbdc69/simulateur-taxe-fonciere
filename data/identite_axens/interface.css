@@ -1,0 +1,118 @@
+.stApp [data-testid="stMainBlockContainer"] {
+    max-width: 1200px;
+    padding-top: 4.25rem;
+    padding-bottom: 3rem;
+}
+
+.stApp :is(h1, h2, h3) { letter-spacing: -.025em; }
+.stApp [data-testid="stMetric"] {
+    background: #EEEDE3;
+    border: 1px solid #C8D3D1;
+    border-left: 4px solid #92A198;
+    border-radius: .75rem;
+    padding: 1rem 1.2rem;
+}
+
+.st-key-axens-navigation {
+    padding-bottom: .85rem;
+    border-bottom: 1px solid #C8D3D1;
+    margin-bottom: .35rem;
+}
+
+.st-key-axens-accueil-hero {
+    position: relative;
+    overflow: hidden;
+    min-height: 15rem;
+    justify-content: center;
+    padding: 2rem 13rem 2rem 2.5rem;
+    background:
+        radial-gradient(circle closest-side, #CC9F8B 98%, transparent 100%) right 7.55rem top 2rem / 4.3rem 4.3rem no-repeat,
+        radial-gradient(circle closest-side, #C8D3D1 98%, transparent 100%) right 2.5rem top 9.05rem / 4.3rem 4.3rem no-repeat,
+        #EEEDE3;
+    border-radius: 1rem;
+}
+
+.st-key-axens-accueil-hero h1 {
+    font-size: clamp(2.15rem, 4vw, 3.25rem);
+    max-width: 14em;
+    padding: .3rem 0;
+    line-height: 1.12;
+}
+
+.st-key-axens-accueil-hero::before, .st-key-axens-accueil-hero::after {
+    position: absolute;
+    content: "";
+    width: 4.3rem;
+    height: 6.7rem;
+    border-radius: 3rem;
+    pointer-events: none;
+}
+
+.st-key-axens-accueil-hero::before { right: 7.55rem; top: 6.8rem; background: #0E3047; }
+.st-key-axens-accueil-hero::after { right: 2.5rem; top: 1.55rem; background: #D8B37C; }
+
+.st-key-axens-accueil-actions [data-testid="stHorizontalBlock"] {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.st-key-axens-accueil-actions [data-testid="stColumn"] {
+    width: auto !important;
+    min-width: 0;
+}
+
+.st-key-axens-accueil-actions [class*="st-key-axens-tuile-"] {
+    min-height: 14rem;
+    height: 100%;
+    padding: 1rem;
+    border-color: #C8D3D1;
+    border-top: .25rem solid #92A198;
+    background: #FFFFFF;
+    border-radius: .75rem;
+    gap: .75rem;
+}
+
+.st-key-axens-accueil-actions .st-key-axens-tuile-habitation { border-top-color: #CC9F8B; }
+.st-key-axens-accueil-actions .st-key-axens-tuile-cfe { border-top-color: #D8B37C; }
+.st-key-axens-accueil-actions .st-key-axens-tuile-preaudit { border-top-color: #0E3047; }
+.st-key-axens-accueil-actions h3 { font-size: 1.1rem; padding: 0 0 .4rem; line-height: 1.25; }
+.st-key-axens-accueil-actions p { font-size: .88rem; }
+.st-key-axens-accueil-actions [class*="st-key-axens-tuile-"] > [data-testid="stElementContainer"]:last-child { margin-top: auto; }
+
+.hab-result-card {
+    border: 1px solid #C8D3D1;
+    border-radius: .75rem;
+    background: #FFFFFF;
+    padding: 1rem 1.2rem;
+    margin: .25rem 0 .8rem;
+    min-height: 9.25rem;
+}
+
+.hab-result-label { font-size: .9rem; font-weight: 700; color: #5F6E6C; margin-bottom: .4rem; }
+.hab-result-value { font-size: 1.65rem; font-weight: 700; line-height: 1.2; color: #0E3047; overflow-wrap: anywhere; }
+.hab-result-detail { font-size: .86rem; color: #5F6E6C; line-height: 1.5; margin-top: .45rem; }
+.hab-result-main { background: #EEEDE3; border-left: 4px solid #92A198; min-height: 0; padding: 1.4rem 1.5rem; }
+.hab-result-main .hab-result-value { font-size: clamp(2rem, 6vw, 3rem); }
+
+@media (max-width: 1100px) {
+    .st-key-axens-accueil-actions [data-testid="stHorizontalBlock"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .st-key-axens-accueil-actions [class*="st-key-axens-tuile-"] { min-height: 10.5rem; }
+}
+
+@media (max-width: 640px) {
+    .stApp [data-testid="stMainBlockContainer"] { padding-top: 3.75rem; }
+    .st-key-axens-navigation [data-testid="stHorizontalBlock"] {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: .75rem;
+    }
+    .st-key-axens-navigation [data-testid="stColumn"] { width: auto !important; min-width: 0; }
+    .st-key-axens-navigation [data-testid="stColumn"]:first-child { grid-column: 1 / -1; }
+    .st-key-axens-navigation button { width: 100%; }
+    .st-key-axens-navigation button p { font-size: .82rem; }
+    .st-key-axens-accueil-hero { padding: 1.4rem; min-height: 0; background: #EEEDE3; }
+    .st-key-axens-accueil-hero::before, .st-key-axens-accueil-hero::after { display: none; }
+    .st-key-axens-accueil-actions [data-testid="stHorizontalBlock"] { grid-template-columns: minmax(0, 1fr); }
+    .st-key-axens-accueil-actions [class*="st-key-axens-tuile-"] { min-height: 0; }
+    .hab-result-card { min-height: 0; padding: 1rem; }
+}

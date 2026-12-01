@@ -3,21 +3,15 @@ Aucune requête réseau, aucune réévaluation des paramètres fiscaux.
 """
 from io import BytesIO
 from xml.sax.saxutils import escape
-from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import cm
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, KeepTogether, PageBreak
 
-from presentation_pdf import pied_rapport, synthese_pdf
+from presentation_pdf import ENCRE, GRASSE, GRIS, LIGNE, MARGE_HAUTE, NORMALE, PALE
+from presentation_pdf import habiller_rapport, styles_rapport, synthese_pdf
 from moteur import TAXES_AVANT_2021
 
-
-# Palette éditoriale inspirée d'Axens, indépendante du thème Streamlit
-BLEU_FONCE = colors.HexColor('#164C79')
-BLEU_PALE = colors.HexColor('#EAF2F8')
-BORDURE = colors.HexColor('#DFE8F2')
-SECONDAIRE = colors.HexColor('#526B80')
 
 def _nombre(value, decimals=2):
     if value is None:
@@ -38,16 +32,17 @@ def creer_pdf_estimation(dossier):
     planch = analyse.get('planchonnement', {})
     partial = analyse['partial']
     bien = dossier['bien']
-    styles = getSampleStyleSheet()
-    styles.add(ParagraphStyle(name='TitreTF', parent=styles['Title'], fontName='Helvetica-Bold',
-                              fontSize=19, leading=24, textColor=BLEU_FONCE, spaceAfter=12))
+    styles = styles_rapport()
+    styles.add(ParagraphStyle(name='TitreTF', parent=styles['Title'],
+                              fontSize=19, leading=24, textColor=ENCRE, spaceAfter=12))
     styles.add(ParagraphStyle(name='PetitTF', parent=styles['Normal'], fontSize=8.5,
-                              leading=12, textColor=SECONDAIRE, spaceAfter=7))
+                              leading=12, textColor=GRIS, spaceAfter=5))
+    styles.add(ParagraphStyle(name='CalculTF', parent=styles['PetitTF'], spaceAfter=3))
     styles.add(ParagraphStyle(name='CorpsTF', parent=styles['Normal'], fontSize=10, leading=15, spaceAfter=7))
     buffer = BytesIO()
     pdf = SimpleDocTemplate(buffer, pagesize=A4, leftMargin=1.7*cm, rightMargin=1.7*cm,
-                            topMargin=1.7*cm, bottomMargin=1.6*cm,
-                            title='Estimation de taxe foncière - local professionnel')
+                            topMargin=MARGE_HAUTE, bottomMargin=1.6*cm,
+                            title='Estimation de taxe foncière - local professionnel', author='Axens')
     lignes = [(ligne['taxe'], ligne['base_taxable'], ligne['taux_pct'], ligne['montant'])
               for ligne in (result or {}).get('lignes', ())]
     parcelle = ' '.join(str(bien.get(cle) or '') for cle in ('prefixe', 'section', 'numero')).strip()
@@ -69,7 +64,7 @@ def creer_pdf_estimation(dossier):
     if not result and analyse.get('missing'):
         story.append(Paragraph('<b>Données manquantes :</b> '+_texte(', '.join(analyse['missing'])),
                                styles['PetitTF']))
-    story.extend([Spacer(1, 12), Paragraph('<b>Paramètres de calcul</b>',styles['Heading3']),
+    story.extend([Paragraph('<b>Paramètres de calcul</b>',styles['Heading3']),
                   Paragraph('Secteur : '+_texte(partial.get('secteur'))+' ; tarif : '+_nombre(partial.get('tarif'))+
                             ' EUR/m² ; coefficient de localisation : '+_nombre(partial.get('localisation'),4), styles['PetitTF']),
                   Paragraph('Valeur locative brute : '+_nombre(partial.get('valeur_locative_brute'))+' EUR',styles['PetitTF'])])
@@ -119,13 +114,15 @@ def creer_pdf_estimation(dossier):
         lignes_surface.append([cle, _nombre(brut), _nombre(coeff, 2), _nombre(valeur)])
     lignes_surface.append(['TOTAL', '', '', _nombre((result or {}).get('surface_ponderee_totale', partial.get('surface_ponderee')))])
     t = Table(lignes_surface, colWidths=[4.0*cm, 4.0*cm, 4.0*cm, 4.0*cm], repeatRows=1)
-    t.setStyle(TableStyle([('BACKGROUND', (0,0), (-1,0), BLEU_PALE),
-                           ('GRID',(0,0),(-1,-1),.35,BORDURE),
+    t.setStyle(TableStyle([('FONTNAME', (0, 0), (-1, -1), NORMALE),
+                           ('FONTNAME', (0, 0), (-1, 0), GRASSE),
+                           ('BACKGROUND', (0,0), (-1,0), PALE),
+                           ('GRID',(0,0),(-1,-1),.35,LIGNE),
                            ('ALIGN',(1,1),(-1,-1),'RIGHT'),
                            ('FONTSIZE',(0,0),(-1,-1),8),
                            ('TOPPADDING',(0,0),(-1,-1),7),
                            ('BOTTOMPADDING',(0,0),(-1,-1),7),
-                           ('FONTNAME',(0,-1),(-1,-1),'Helvetica-Bold')]))
+                           ('FONTNAME',(0,-1),(-1,-1),GRASSE)]))
     story.append(t)
     story.append(Spacer(1,10))
     story.append(Paragraph('2. Valeur locative et assiette initiale', styles['Heading3']))
@@ -150,10 +147,10 @@ def creer_pdf_estimation(dossier):
             source_taux = (analyse.get('taux') or {}).get(line.get('cle')) or {}
             millesime = source_taux.get('annee_source', dossier.get('annee'))
             cb = [Paragraph('<b>'+_texte(line.get('taxe',''))+'</b>  (taux millésime '+_texte(millesime)+')',styles['CorpsTF'])]
-            cb.append(Paragraph('Assiette '+_nombre(assiette)+' EUR x neutralisation '+_nombre(line.get('coefficient_neutralisation'),6)+' = base neutralisée <b>'+_nombre(line.get('base_neutralisee'))+' EUR</b>.',styles['PetitTF']))
-            cb.append(Paragraph('Base neutralisée '+_nombre(line.get('base_neutralisee'))+' EUR + correction de planchonnement signée '+_nombre(line.get('correction_planchonnement'))+' EUR = base avant exonération <b>'+_nombre(line.get('base_avant_abattement'))+' EUR</b>.',styles['PetitTF']))
-            cb.append(Paragraph('Base avant exonération '+_nombre(line.get('base_avant_abattement'))+' EUR x (1 - '+_nombre(line.get('abattement_pct'))+' %) = base taxable <b>'+_nombre(line.get('base_taxable'))+' EUR</b>.',styles['PetitTF']))
-            cb.append(Paragraph('Base taxable '+_nombre(line.get('base_taxable'))+' EUR x taux '+_nombre(line.get('taux_pct'))+' % = cotisation <b>'+_nombre(line.get('montant'))+' EUR</b>.',styles['PetitTF']))
+            cb.append(Paragraph('Assiette '+_nombre(assiette)+' EUR x neutralisation '+_nombre(line.get('coefficient_neutralisation'),6)+' = base neutralisée <b>'+_nombre(line.get('base_neutralisee'))+' EUR</b>.',styles['CalculTF']))
+            cb.append(Paragraph('Base neutralisée '+_nombre(line.get('base_neutralisee'))+' EUR + correction de planchonnement signée '+_nombre(line.get('correction_planchonnement'))+' EUR = base avant exonération <b>'+_nombre(line.get('base_avant_abattement'))+' EUR</b>.',styles['CalculTF']))
+            cb.append(Paragraph('Base avant exonération '+_nombre(line.get('base_avant_abattement'))+' EUR x (1 - '+_nombre(line.get('abattement_pct'))+' %) = base taxable <b>'+_nombre(line.get('base_taxable'))+' EUR</b>.',styles['CalculTF']))
+            cb.append(Paragraph('Base taxable '+_nombre(line.get('base_taxable'))+' EUR x taux '+_nombre(line.get('taux_pct'))+' % = cotisation <b>'+_nombre(line.get('montant'))+' EUR</b>.',styles['CalculTF']))
             story.append(KeepTogether(cb+[Spacer(1,5)]))
         story.append(Paragraph('<b>Total des composantes avant frais : '+_nombre(result.get('total_hors_frais'))+' EUR</b>.', styles['CorpsTF']))
         story.append(Paragraph('Les opérations sont effectuées par le moteur avec les valeurs numériques non arrondies ; le présent rapport arrondit leur affichage à deux décimales. Une correction de planchonnement affichée à zéro ne démontre pas qu’aucun planchonnement n’est applicable.',styles['PetitTF']))
@@ -169,7 +166,7 @@ def creer_pdf_estimation(dossier):
                     f" = <b>{_nombre(calcul['montant'])} EUR</b>.", styles['PetitTF']))
         story.append(Paragraph('Frais calculables : '+_nombre(frais['frais'])+' EUR.', styles['CorpsTF']))
     story.append(Paragraph('Ce document sert au contrôle des étapes de simulation ; il ne remplace pas l’avis fiscal, la fiche d’évaluation cadastrale ni la vérification des régimes particuliers.',styles['PetitTF']))
-    pdf.build(story, onFirstPage=pied_rapport, onLaterPages=pied_rapport)
+    pdf.build(story, onFirstPage=habiller_rapport, onLaterPages=habiller_rapport)
     sortie = buffer.getvalue()
     if not sortie.startswith(b'%PDF'):
         raise RuntimeError('Le rapport professionnel ne contient pas de PDF valide')

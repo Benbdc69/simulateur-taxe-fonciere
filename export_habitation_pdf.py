@@ -2,26 +2,27 @@
 from io import BytesIO
 from dependances_habitation import MODES
 from referentiel_formulaires import PIECES_HABITATION, SURFACES_DEP_H1
-from presentation_pdf import pied_rapport, synthese_pdf
+from presentation_pdf import ENCRE, GRASSE, GRIS, LIGNE, MARGE_HAUTE, NORMALE, PALE
+from presentation_pdf import habiller_rapport, styles_rapport, synthese_pdf
 from xml.sax.saxutils import escape
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import getSampleStyleSheet,ParagraphStyle
+from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import cm
-from reportlab.platypus import SimpleDocTemplate,Paragraph,Spacer,Table,TableStyle,PageBreak
-
-BLUE=colors.HexColor('#164C79');PALE=colors.HexColor('#EDF4F9');LINE=colors.HexColor('#CFDEE9')
+from reportlab.platypus import KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 def eur(x):return f'{float(x):,.2f}'.replace(',',' ').replace('.',',')+' €'
 def ph(x):return escape(str(x))
 
 def generer_pdf_habitation(d):
     out=BytesIO()
-    doc=SimpleDocTemplate(out,pagesize=A4,leftMargin=1.7*cm,rightMargin=1.7*cm,topMargin=1.7*cm,bottomMargin=1.7*cm)
-    st=getSampleStyleSheet()
-    st.add(ParagraphStyle(name='AxTitleH',parent=st['Title'],fontName='Helvetica-Bold',fontSize=19,leading=23,textColor=BLUE,spaceAfter=12))
-    st.add(ParagraphStyle(name='AxHeadH',parent=st['Heading2'],fontSize=11,leading=14,spaceBefore=13,spaceAfter=8,textColor=BLUE))
-    st.add(ParagraphStyle(name='AxTinyH',parent=st['Normal'],fontSize=8,leading=11,textColor=colors.HexColor('#50667B')))
+    doc = SimpleDocTemplate(out, pagesize=A4, leftMargin=1.7*cm, rightMargin=1.7*cm,
+                            topMargin=MARGE_HAUTE, bottomMargin=1.7*cm,
+                            title='Estimation de taxe foncière - habitation', author='Axens')
+    st = styles_rapport()
+    st.add(ParagraphStyle(name='AxTitleH',parent=st['Title'],fontSize=19,leading=23,textColor=ENCRE,spaceAfter=12))
+    st.add(ParagraphStyle(name='AxHeadH',parent=st['Heading2'],fontSize=11,leading=14,spaceBefore=13,spaceAfter=8,textColor=ENCRE))
+    st.add(ParagraphStyle(name='AxTinyH',parent=st['Normal'],fontSize=8,leading=11,textColor=GRIS))
     st.add(ParagraphStyle(name='AxNormalH',parent=st['Normal'],fontSize=9,leading=13))
     selected=int(d.get('serie_selectionnee',0))
     chosen=d['tarifs'][min(max(selected,0),len(d['tarifs'])-1)]
@@ -80,7 +81,7 @@ def generer_pdf_habitation(d):
                              ('Déclaration 6660-REV','oui' if h1.get('declaration_6660') else 'non')]:
             story.append(Paragraph(ph(titre)+' : '+ph(valeur),st['AxNormalH']))
         for element in d['surfaces'].get('detail_elements_incorpores',[]):
-            story.append(Paragraph(ph(element['designation'])+' : '+ph(element['surface'])+' m² x '+ph(element['coefficient'])+' → '+ph(element['surface_ponderee'])+' m² pondérés.',st['AxNormalH']))
+            story.append(Paragraph(ph(element['designation'])+' : '+ph(element['surface'])+' m² x '+ph(element['coefficient'])+' soit '+ph(element['surface_ponderee'])+' m² pondérés.',st['AxNormalH']))
         story.append(Paragraph('Emprises au sol — cadre 6 (descriptives, non ajoutées aux surfaces fiscales)',st['AxHeadH']))
         for cle,titre in [('maison','Maison'),('dependances','Dépendances'),('terrains','Cours, voies, jardins et terrains attenants')]:
             valeur=h1.get('emprises',{}).get(cle)
@@ -97,25 +98,26 @@ def generer_pdf_habitation(d):
               Paragraph('<b>Base TFPB</b>',st['AxNormalH']),Paragraph('<b>Sous-total*</b>',st['AxNormalH'])]]+
           [[Paragraph(ph(x['serie'])+' / '+ph(x.get('origine') or '—') + (f"<br/>Chauffage : {x['pieces_chauffage_scenario']} pièces retenues" if 'pieces_chauffage_scenario' in x else ''),st['AxTinyH']),eur(x['tarif_1970']),eur(x['vl_1970']),
             eur(x.get('vl_annee',0)),eur(x.get('base_tf',0)),eur(x['total']) if 'total' in x else 'Non calculé']
-           for x in d['tarifs'][:16]],colWidths=[2.65*cm,2.45*cm,2.45*cm,2.45*cm,2.45*cm,3.0*cm],repeatRows=1)
-    h.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),PALE),('TEXTCOLOR',(0,0),(-1,0),BLUE),
-                          ('GRID',(0,0),(-1,-1),0.35,LINE),('VALIGN',(0,0),(-1,-1),'MIDDLE'),
-                          ('ROWBACKGROUNDS',(0,1),(-1,-1),[colors.white,colors.HexColor('#FAFCFE')]),
+           for x in d['tarifs'][:16]],colWidths=[2.65*cm,2.45*cm,2.45*cm,2.45*cm,2.45*cm,3.0*cm],repeatRows=1,hAlign='LEFT')
+    h.setStyle(TableStyle([('FONTNAME',(0,0),(-1,-1),NORMALE),
+                              ('BACKGROUND',(0,0),(-1,0),PALE),('TEXTCOLOR',(0,0),(-1,0),ENCRE),
+                          ('GRID',(0,0),(-1,-1),0.35,LIGNE),('VALIGN',(0,0),(-1,-1),'MIDDLE'),
+                          ('ROWBACKGROUNDS',(0,1),(-1,-1),[colors.white,PALE]),
                           ('FONTSIZE',(0,1),(-1,-1),7),('BOTTOMPADDING',(0,0),(-1,-1),8),('TOPPADDING',(0,0),(-1,-1),8)]))
     story.append(h)
     story.append(Spacer(1,12))
     if chosen.get('montants'):
-        story.append(Paragraph('Détail du scénario sélectionné : série '+ph(chosen['serie']),st['AxHeadH']))
         detail=[[Paragraph('<b>Composante</b>',st['AxNormalH']),Paragraph('<b>Montant</b>',st['AxNormalH']),Paragraph('<b>Millésime taux</b>',st['AxNormalH'])]]
         for key,value in chosen['montants'].items():
             obj=rates.get(key) or {}
             detail.append([ph(LIBELLES.get(key,key)),eur(value),str(obj.get('annee_source','—'))])
         detail.append(['TOTAL LOGEMENT ET RATTACHÉES',eur(chosen['total']),'*'])
-        t=Table(detail,colWidths=[8.0*cm,4.5*cm,4.0*cm],repeatRows=1)
-        t.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),PALE),('GRID',(0,0),(-1,-1),0.3,LINE),
-                              ('FONTNAME',(0,-1),(-1,-1),'Helvetica-Bold'),('TEXTCOLOR',(0,-1),(-1,-1),BLUE),
+        t=Table(detail,colWidths=[8.0*cm,4.5*cm,4.0*cm],repeatRows=1,hAlign='LEFT')
+        t.setStyle(TableStyle([('FONTNAME',(0,0),(-1,-1),NORMALE),
+                              ('BACKGROUND',(0,0),(-1,0),PALE),('GRID',(0,0),(-1,-1),0.3,LIGNE),
+                              ('FONTNAME',(0,-1),(-1,-1),GRASSE),('TEXTCOLOR',(0,-1),(-1,-1),ENCRE),
                               ('FONTSIZE',(0,0),(-1,-1),9),('BOTTOMPADDING',(0,0),(-1,-1),6)]))
-        story.append(t)
+        story.append(KeepTogether([Paragraph('Détail du scénario sélectionné : série '+ph(chosen['serie']),st['AxHeadH']), t]))
     comparables = [x for x in d['tarifs'] if x.get('categorie', d['categorie']) == chosen.get('categorie', d['categorie'])
                    and x.get('pieces_chauffage_scenario') == chosen.get('pieces_chauffage_scenario')]
     if len({(x['serie'], x.get('origine')) for x in comparables}) > 1:
@@ -223,27 +225,27 @@ def generer_pdf_habitation(d):
         story.append(Paragraph('Dépendances rattachées détaillées : +'+ph(sp['dependances_ponderees'])+' m² pondérés avant correctif d’ensemble (sans double comptage dans les surfaces principales).',st['AxNormalH']))
     net=sp.get('detail_surface_nette') or {}
     if net.get('mode')=='separe':
-        story.append(Paragraph('Partie principale : '+ph(sp['comparative'])+' x '+ph(sp['correctif'])+' = '+ph(net['principal_brut'])+' → '+ph(net['principal_net'])+' m² nets. Éléments secondaires : '+ph(net['secondaires_ponderes'])+' x '+ph(net['coefficient_secondaires'])+' = '+ph(net['secondaires_brut'])+' → '+ph(net['secondaires_net'])+' m² nets, sans correctif d’ascenseur. Somme des deux groupes arrondis séparément : <b>'+ph(sp['surface_nette'])+' m²</b>.',st['AxNormalH']))
+        story.append(Paragraph('Partie principale : '+ph(sp['comparative'])+' x '+ph(sp['correctif'])+' = '+ph(net['principal_brut'])+' soit '+ph(net['principal_net'])+' m² nets. Éléments secondaires : '+ph(net['secondaires_ponderes'])+' x '+ph(net['coefficient_secondaires'])+' = '+ph(net['secondaires_brut'])+' soit '+ph(net['secondaires_net'])+' m² nets, sans correctif d’ascenseur. Somme des deux groupes arrondis séparément : <b>'+ph(sp['surface_nette'])+' m²</b>.',st['AxNormalH']))
     else:
         story.append(Paragraph('Coefficient global appliqué : <b>'+ph(sp.get('correctif','?'))+'</b> ; surface nette : <b>'+ph(sp.get('surface_nette','?'))+' m²</b>.',st['AxNormalH']))
 
     eq=sp.get('detail_confort') or {}
     if eq:
-        story.append(Paragraph('Équivalences superficielles des équipements',st['AxHeadH']))
         eq_rows=[[Paragraph('<b>Équipement</b>',st['AxTinyH']),Paragraph('<b>Équivalence (m²)</b>',st['AxTinyH'])]]
         for libelle,val in eq.items():
             if val:
                 eq_rows.append([ph(libelle),str(val)])
         eq_rows.append(['TOTAL ÉQUIPEMENTS',str(sp.get('equivalence_confort',0))])
-        eq_table=Table(eq_rows,colWidths=[12*cm,4*cm],repeatRows=1)
-        eq_table.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),PALE),
-                                      ('GRID',(0,0),(-1,-1),.3,LINE),
+        eq_table=Table(eq_rows,colWidths=[12*cm,4*cm],repeatRows=1,hAlign='LEFT')
+        eq_table.setStyle(TableStyle([('FONTNAME',(0,0),(-1,-1),NORMALE),
+                              ('BACKGROUND',(0,0),(-1,0),PALE),
+                                      ('GRID',(0,0),(-1,-1),.3,LIGNE),
                                       ('ALIGN',(1,1),(1,-1),'RIGHT'),
-                                      ('FONTNAME',(0,-1),(-1,-1),'Helvetica-Bold'),
+                                      ('FONTNAME',(0,-1),(-1,-1),GRASSE),
                                       ('FONTSIZE',(0,0),(-1,-1),8),
                                       ('TOPPADDING',(0,0),(-1,-1),5),
                                       ('BOTTOMPADDING',(0,0),(-1,-1),5)]))
-        story.append(eq_table)
+        story.append(KeepTogether([Paragraph('Équivalences superficielles des équipements',st['AxHeadH']), eq_table]))
     else:
         story.append(Paragraph('Équivalences d’équipements retenues : '+ph(sp.get('equivalence_confort',0))+' m² (détail indisponible dans le dossier).',st['AxNormalH']))
     story.append(Spacer(1,8))
@@ -269,7 +271,7 @@ def generer_pdf_habitation(d):
     story.append(Paragraph('<b>Contrôles :</b> classement et série à confirmer sur la fiche cadastrale ; dépendances éventuellement évaluées à part ; frais, exonérations et dégrèvements particuliers exclus. Montants arrondis pour la lecture.',st['AxTinyH']))
     story.append(Paragraph('Tarifs : '+ph(d.get('source_tarifs','DGFiP open data 2024')),st['AxTinyH']))
     story.append(Paragraph('Coefficients : '+ph(fac.get('source_departement',''))+' ; '+ph(fac.get('source_revalorisation','')),st['AxTinyH']))
-    doc.build(story, onFirstPage=pied_rapport, onLaterPages=pied_rapport)
+    doc.build(story, onFirstPage=habiller_rapport, onLaterPages=habiller_rapport)
     data=out.getvalue()
     if not data.startswith(b'%PDF'):raise RuntimeError('Export PDF habitation invalide')
     return data

@@ -5,6 +5,7 @@ from datetime import date
 from html import escape
 from classement_habitation import CLASSEMENT, CRITERES, libelle_categorie
 import streamlit as st
+from identite_axens import IDENTITE_AXENS
 from formulaire_h1 import ELEMENTS_H1, valider_description_h1, valider_elements_incorpores
 from saisie_dependances import saisir_dependances
 from dependances_habitation import valider_dependances, TYPES, MODES
@@ -43,6 +44,8 @@ def aller(etape):
     st.rerun()
 
 
+if not st.session_state.get('_navigation_portail'):
+    st.html(IDENTITE_AXENS / 'interface.css')
 bouton_nouveau_calcul()
 st.title('Estimez la taxe foncière de votre logement')
 st.caption('Maison H1 ou appartement H2 · Estimation indicative, hors frais de gestion et exonérations particulières.')
@@ -371,15 +374,6 @@ else:
         st.info('Les paramètres de calcul ont changé. Vérifiez les informations puis relancez le calcul pour actualiser le résultat.')
     if r:
         st.divider()
-        st.markdown("""<style>
-.hab-result-card{border:1px solid #DFE8F2;border-radius:18px;background:#FFFFFF;color:#153957;padding:1.15rem 1.2rem;margin:.25rem 0 .8rem;box-shadow:0 5px 22px rgba(22,67,109,.055);border-top:3px solid #246A9D;min-height:148px}
-.hab-result-label{font-size:.9rem;font-weight:600;color:#547088;margin-bottom:.5rem}
-.hab-result-value{font-size:1.65rem;font-weight:750;line-height:1.2;color:#164C79;overflow-wrap:anywhere}
-.hab-result-detail{font-size:.86rem;color:#526B80;line-height:1.5;margin-top:.55rem}
-.hab-result-main{background:#EDF4F9;border-left:5px solid #246A9D;border-top:1px solid #DFE8F2;min-height:0;padding:1.4rem 1.5rem}
-.hab-result-main .hab-result-value{font-size:clamp(2rem,6vw,3rem)}
-@media(max-width:640px){.hab-result-card{min-height:0;padding:1rem}.hab-result-value{font-size:1.45rem}}
-</style>""", unsafe_allow_html=True)
         st.subheader('Votre estimation habitation')
         st.caption(f"{r['adresse']} · {r['nature']} · Année {r['annee']}")
         scenarios = r['tarifs']
