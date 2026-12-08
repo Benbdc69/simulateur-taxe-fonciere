@@ -15,7 +15,8 @@ import sys
 from datetime import datetime, timezone
 from requests import HTTPError
 from stockage_fiscal import DONNEES_LIVREES, dossier_fiscal, ecrire_atomiquement
-from imports_dgfip import url_fichier, url_archive_2017, telecharger, importer, construire_source
+from imports_dgfip import (url_fichier, url_archive_2017, url_neutralisation_publiee,
+                          telecharger, importer, construire_source)
 from referentiel import (DEPARTEMENTS, normaliser_departement,
                          publication_attendue, integrer_jeu)
 
@@ -53,10 +54,14 @@ def preparer_proposition(annee,deps, *, fetch=telecharger, parse=importer):
                 try:
                     blob=fetch(url)
                 except HTTPError as exc:
-                    if (millesime != 2017 or nature not in ('tarifs', 'localisations')
-                            or exc.response is None or exc.response.status_code not in (404, 410)):
+                    if exc.response is None or exc.response.status_code not in (404, 410):
                         raise
-                    archive = url_archive_2017(dep, nature)
+                    if nature == 'neutralisations':
+                        archive = url_neutralisation_publiee(dep, millesime)
+                    elif millesime == 2017 and nature in ('tarifs', 'localisations'):
+                        archive = url_archive_2017(dep, nature)
+                    else:
+                        raise
                     if not archive or archive == url:
                         raise
                     url = archive

@@ -5,7 +5,7 @@ from decimal import Decimal
 import math
 import re
 import unicodedata
-from referentiel import lignes_neutralisation
+from referentiel import lignes_neutralisation, periode_neutralisation
 
 COEFF_SURFACES = {'P1': 1.0, 'P2': 0.5, 'P3': 0.2, 'PK1': 0.5, 'PK2': 0.2}
 TAXES = {
@@ -203,7 +203,8 @@ def _choisir_neutralisation(rows, *, dep, commune, code_commune='', prefixe=''):
     """Rattachement fiable : code cadastral > arrondissement > libellé fiscal.
 
     Un code 69387 désigne Lyon 7e, jamais un autre arrondissement. Les lignes
-    sur plusieurs préfixes ne sont fusionnées que si les coefficients concordent.
+    portant le préfixe exact priment sur une ligne sans préfixe. Si le préfixe
+    est inconnu, les lignes ne sont fusionnées que si les coefficients concordent.
     """
     searched = _cle_arrondissement_code(code_commune) or _cle_libelle_commune(commune)
     insee = _chiffres_identifiant_cadastral(code_commune)
@@ -215,12 +216,19 @@ def _choisir_neutralisation(rows, *, dep, commune, code_commune='', prefixe=''):
         if row_pref and pref and row_pref.zfill(3) != pref:
             continue
         clean.append(r)
+
+    def prioriser_prefixe(selection):
+        if not pref:
+            return selection
+        precises = [r for r in selection if (code := _chiffres_identifiant_cadastral(r.get('prefixe')))
+                    and code.zfill(3) == pref]
+        return precises or selection
     # Si l'import contient un code parcellaire précis, celui-ci l'emporte sur
     # le texte (les libellés diffèrent beaucoup selon les millésimes DGFiP).
     direct = [r for r in clean if cadastral and r.get('code_commune') is not None
               and comm_code(r.get('code_commune')) == cadastral]
     if direct:
-        return direct, 'code cadastral'
+        return prioriser_prefixe(direct), 'code cadastral'
     by_name = [r for r in clean if _cle_libelle_commune(r.get('nom_commune', r.get('commune',''))) == searched]
     if by_name:
         # Ne prendre que les lignes non codées ou sur le territoire cible.
@@ -233,7 +241,7 @@ def _choisir_neutralisation(rows, *, dep, commune, code_commune='', prefixe=''):
         allowed = [r for r in by_name if not cadastral
                    or comm_code(r.get('code_commune')) in autorises]
         if allowed:
-            return allowed, 'libellé cadastral normalisé'
+            return prioriser_prefixe(allowed), 'libellé cadastral normalisé'
     # Certaines éditions neutralisation raisonnent sur la commune fiscale
     # LYON (69123) tandis que le cadastre repère LYON 7E (69387).
     if searched.startswith('LYON#') and dep=='69':
@@ -241,7 +249,7 @@ def _choisir_neutralisation(rows, *, dep, commune, code_commune='', prefixe=''):
             if _cle_libelle_commune(r.get('nom_commune',r.get('commune',''))) == 'LYON'
             and comm_code(r.get('code_commune')) in ('','123')]
         if commune_fiscale:
-            return commune_fiscale, 'commune fiscale de Lyon (69123)'
+            return prioriser_prefixe(commune_fiscale), 'commune fiscale de Lyon (69123)'
     return [], ''
 
 
@@ -252,6 +260,8 @@ def neutralisation_automatique(ref, dep, commune, annee=2025, code_commune='', p
     équivalents dès lors que l'identifiant cadastral désigne le 7e.
     """
     rows, period, origine = lignes_neutralisation(ref, dep, annee)
+    if not rows:
+        return None, f'Aucun coefficient de neutralisation TF {period} chargé pour le département {dep}.'
     matchs, methode = _choisir_neutralisation(
         rows, dep=dep, commune=commune, code_commune=code_commune, prefixe=prefixe)
     if not matchs:
@@ -275,8 +285,9 @@ def neutralisation_avec_teom_reference(ref, original_ref, dep, commune, annee=20
     1) Coefficients DGFiP millésimés du référentiel actif, si le rattachement
        à la commune fiscale/cadastrale est non ambigu.
     2) Coefficients réellement présents dans le référentiel fourni au départ,
-       seulement si la composante est absente/non rapprochable dans les données
-       actives ; cette valeur est clairement signalée comme historique à vérifier.
+       si la composante est absente/non rapprochable dans les données actives.
+       Un classeur DGFiP millésimé livré peut compléter un référentiel sans ligne
+       utilisable. Les reprises de données historiques restent signalées.
 
     Important : ne jamais masquer une *contradiction* entre lignes DGFiP sous un
     fallback : dans ce cas, on bloque et on affiche le conflit.
@@ -296,6 +307,9 @@ def neutralisation_avec_teom_reference(ref, original_ref, dep, commune, annee=20
     if vals is None:
         if historique is None:
             return vals, info, []
+        versions_livrees = original_ref.get('neutralisations_versions', {}).get(dep, {})
+        if versions_livrees.get(periode_neutralisation(annee)):
+            return historique, info_h, alertes
         # Si aucun raccordement n'est possible avec la version officielle,
         # retrouver exactement la donnée que savait lire la V10.
         vals = dict(historique)

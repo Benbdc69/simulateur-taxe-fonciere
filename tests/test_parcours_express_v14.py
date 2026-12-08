@@ -56,6 +56,42 @@ class TestParcoursExpress(unittest.TestCase):
         self.assertEqual(len(result['result']['lignes']),6)
         self.assertGreater(result['result']['total_estime'],0)
 
+    def test_bourgoin_seuls_les_coefficients_des_parts_imposees_sont_requis(self):
+        bien = {'departement': '38', 'commune': 'Bourgoin-Jallieu', 'code_insee': '38053',
+                'prefixe': '000', 'section': 'AB', 'numero': '0001'}
+        ref = {'secteurs': {'38': [{'commune': 'Bourgoin-Jallieu', 'secteur': 2}]},
+               'tarifs': {'38': {'2026': {'BUR2': {'2': 200}}}}, 'localisations': {'38': {'2026': []}}}
+        for cle in TAXES:
+            enregistrer(ref, '38053', 2026, cle, {'commune': 20, 'teom': 8}.get(cle, 0), 'Données fictives')
+        calculer = self.fn['calculer_dossier']
+        args = (ref, None, bien, 'BUR2', {'P1': 100}, 2026)
+        manque = calculer(*args, total_sans_ventilation=True)
+        self.assertIn('département 38', manque['messages']['neutralisation'])
+        self.assertEqual(manque['missing'], ['neutralisation : ' + TAXES['commune'],
+                                             'neutralisation : ' + TAXES['teom'],
+                                             'ventilation des surfaces bâties en P1/P2'])
+        ref['neutralisations'] = {'38': [{'code_commune': '053', 'commune': .5, 'teom': .6}]}
+        self.assertEqual(calculer(*args, total_sans_ventilation=True)['missing'],
+                         ['ventilation des surfaces bâties en P1/P2'])
+        calcul = calculer(*args)['result']
+        self.assertAlmostEqual(calcul['total_hors_frais'], 1480)
+        self.assertEqual([ligne['cle'] for ligne in calcul['lignes']], ['commune', 'teom'])
+
+    def test_isere_referentiel_livre_et_priorite_au_prefixe_cadastral(self):
+        self.assertEqual(len(self.ref['neutralisations_versions']['38']['2021+']), 536)
+        coeffs, source, alertes = neutralisation_avec_teom_reference(
+            {}, self.ref, '38', 'Bourgoin-Jallieu', 2026, '38053', '000')
+        self.assertEqual(coeffs, {'commune': .359552, 'syndicat': .359552, 'epci': .358788,
+                                 'taxes_speciales': .358788, 'teom': .311421, 'gemapi': .358788})
+        self.assertIn('référentiel millésimé', source)
+        self.assertEqual(alertes, [])
+        self.assertIsNone(neutralisation_automatique(self.ref, '38', 'Bourgoin-Jallieu', 2020, '38053', '000')[0])
+        coeffs, _ = neutralisation_automatique(self.ref, '38', 'Les Abrets en Dauphiné', 2026, '38001', '028')
+        self.assertEqual(coeffs['commune'], .358273)
+        coeffs, message = neutralisation_automatique(self.ref, '38', 'Les Abrets en Dauphiné', 2026, '38001')
+        self.assertIsNone(coeffs)
+        self.assertIn('contradictoires', message)
+
     def test_base_2016_planchonnement_sans_taux_historiques(self):
         ref = {
             'secteurs': {'69': [{'commune': 'LYON 7EME', 'secteur': 4}]},

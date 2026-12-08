@@ -18,6 +18,7 @@ from moteur import (COEFF_SURFACES, TAXES, TAXES_AVANT_2021, insee_cadastral_adr
                     neutralisation_automatique, tarif_automatique, estimation)
 from historique_taux import resoudre, resoudre_tout
 from actualiser import BASE
+from imports_dgfip import PAGE as PAGE_DGFIP
 from mise_a_jour_simple import (ouvrir_referentiel as lire_ref, synchroniser_dgfip, synchroniser_taux,
                                synchroniser_taux_historiques)
 from export_pdf import creer_pdf_estimation
@@ -71,9 +72,9 @@ def calculer_dossier(ref, ref_initial, bien, categorie, surfaces, annee, constru
         rates = {cle: resoudre(ref, code, annee, cle, repli=False) for cle in taxes}
         neutral, neutral_message = neutralisation_automatique(
             ref, dep, com, annee, code, bien['prefixe'], taxes=taxes)
-        # Une part dont le taux est explicitement nul ne requiert pas de base taxable.
-        taxes = {cle: label for cle, label in taxes.items()
-                 if not rates[cle] or rates[cle]['taux'] != 0 or (neutral or {}).get(cle)}
+    # Une part dont le taux est explicitement nul ne requiert pas de base taxable.
+    taxes = {cle: label for cle, label in taxes.items()
+             if not rates.get(cle) or rates[cle]['taux'] != 0 or (neutral or {}).get(cle)}
     missing = []
     if sect is None: missing.append('secteur d’évaluation')
     if tarif is None: missing.append('tarif de la catégorie / secteur / année')
@@ -445,7 +446,19 @@ else:
         else:
             if partial['valeur_locative_brute'] is not None:
                 st.metric('Valeur locative brute estimée', euro_arrondi(partial['valeur_locative_brute']))
-            st.warning('Cotisations indisponibles. Données manquantes : '+', '.join(analyse['missing']))
+            manquantes = analyse['missing']
+            coefficients = [m.removeprefix('neutralisation : ') for m in manquantes if m.startswith('neutralisation : ')]
+            autres = [m for m in manquantes if not m.startswith(('neutralisation : ', 'ventilation '))]
+            if autres:
+                st.warning('Données manquantes pour calculer les cotisations · ' + ', '.join(autres))
+            if coefficients:
+                st.warning(f"Coefficients de neutralisation à compléter pour {bien['commune']} ({bien['departement']}).")
+                st.caption(analyse['messages']['neutralisation'] + ' Parts concernées · ' + ', '.join(coefficients))
+                st.link_button('Consulter les fichiers de la DGFiP', PAGE_DGFIP)
+            if any(m.startswith('ventilation ') for m in manquantes):
+                st.warning('Répartissez la surface bâtie mesurée entre P1 (parties principales) et P2 (parties secondaires '
+                           'couvertes), d’après votre déclaration 6660-REV. Utilisez « Modifier mes informations » puis '
+                           '« Reporter P1 et P2 dans l’estimation », ou saisissez ces surfaces directement.')
         planch = analyse.get('planchonnement', {})
         if result and planch.get('applique'):
             st.caption('Planchonnement intégré à l’estimation.')
@@ -505,4 +518,7 @@ else:
                   'Tarif €/m²':partial['tarif'],'Taux et années':analyse['taux'],
                   'Neutralisations':analyse['neutralisations']})
         if calcule['sync_incidents']:
-            st.caption('Certaines sources n’ont pas répondu. Le référentiel précédent a été conservé.')
+            st.caption('L’actualisation de certaines données fiscales a échoué. Les valeurs déjà disponibles ont été conservées.')
+            for incident in calcule['sync_incidents']:
+                if f"{bien['departement']}/neutralisations/" in incident:
+                    st.caption(incident)

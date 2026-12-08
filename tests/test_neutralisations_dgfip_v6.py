@@ -99,6 +99,16 @@ class NeutralisationV6Tests(unittest.TestCase):
                 self.assertIsNone(first['teom'])
                 self.assertIsNone(first['gemapi'])
 
+    def test_le_rapport_de_neutralisation_peut_depasser_deux(self):
+        rows = [HEADER_2021 + ['COEFFICIENT DE NEUTRALISATION TEOM'],
+                [38, 428, '', 'SAINT-MICHEL-EN-BEAUMONT', .291629, .096855, .096855, 2.195238],
+                [38, 53, '', 'BOURGOIN-JALLIEU', .359552, .358788, .358788, .311421]]
+        donnees = analyser_neutralisations(rows)
+        self.assertEqual([(r['code_commune'], r['teom']) for r in donnees], [('428', 2.195238), ('053', .311421)])
+        for invalide in (-.6, float('inf'), float('nan')):
+            with self.subTest(coefficient=invalide), self.assertRaisesRegex(ValueError, 'Coefficient de neutralisation invalide'):
+                analyser_neutralisations([rows[0], rows[1][:-1] + [invalide], rows[2]])
+
     def test_import_ods_2021_et_2017(self):
         for dep in BASES:
             for year,rows in [(2021,jeu_2021(dep)),(2017,jeu_2017(dep))]:

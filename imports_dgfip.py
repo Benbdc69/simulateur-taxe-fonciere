@@ -1,5 +1,6 @@
 """Téléchargement DGFiP et lecture XLSX/ODS avec XML standard (sans Excel)."""
 import io
+import math
 import re
 import hashlib
 import zipfile
@@ -35,6 +36,18 @@ def url_archive_2017(departement, nature, *, session=requests):
     dep = normaliser_departement(departement).lower()
     prefixe = {'tarifs': 'tarif', 'localisations': 'coef-loc'}[nature]
     nom = re.compile(rf'{prefixe}[-_]{dep}(?:[-_]2017)?(?:_\d+)?\.(?:ods|xlsx)$', re.I)
+    return _lien_tableur_dgfip(nom, millesime=2017, session=session)
+
+
+def url_neutralisation_publiee(departement, annee, *, session=requests):
+    """Retrouve le classeur de la bonne période si son lien direct a changé."""
+    directe = url_fichier(departement, 'neutralisations', annee)
+    base = urlsplit(directe).path.rsplit('/', 1)[-1].removesuffix('.ods')
+    nom = re.compile(rf'{re.escape(base)}(?:_\d+)?\.(?:ods|xlsx)$', re.I)
+    return _lien_tableur_dgfip(nom, exclure=directe, session=session)
+
+
+def _lien_tableur_dgfip(nom, *, millesime=None, exclure=None, session):
     urls = set()
 
     class Liens(HTMLParser):
@@ -45,7 +58,8 @@ def url_archive_2017(departement, nature, *, session=requests):
                 adresse = urlsplit(url)
                 chemin = unquote(adresse.path)
                 if (adresse.scheme == 'https' and adresse.hostname in {'www.impots.gouv.fr', 'impots.gouv.fr'}
-                        and re.search(r'(?<!\d)2017(?!\d)', chemin)
+                        and url != exclure
+                        and (millesime is None or re.search(rf'(?<!\d){millesime}(?!\d)', chemin))
                         and nom.fullmatch(chemin.rsplit('/', 1)[-1])):
                     urls.add(url)
 
@@ -510,10 +524,11 @@ def analyser_neutralisations(rows, colonnes=None, ligne_debut=None):
         values={k:_as_number(_get(r,c.get(k))) for k in taxes}
         if not name or values['commune'] is None:
             continue
-        if not 0<values['commune']<2:
+        if not math.isfinite(values['commune']) or values['commune'] <= 0:
             continue
-        if any(v is not None and not 0<v<2 for v in values.values()):
-            raise ValueError(f'Coefficient hors plage dans la commune {name}. Import arrêté.')
+        # La neutralisation est un rapport de bases dont la valeur peut dépasser 2.
+        if any(v is not None and (not math.isfinite(v) or v <= 0) for v in values.values()):
+            raise ValueError(f'Coefficient de neutralisation invalide dans la commune {name}. Import arrêté.')
         # Les colonnes non publiées (notamment TEOM dans les fichiers TF)
         # demeurent absentes : NE JAMAIS recopier arbitrairement un coefficient.
         record={'nom_commune':name, **values}
