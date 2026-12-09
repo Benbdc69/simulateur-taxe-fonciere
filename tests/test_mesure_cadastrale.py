@@ -1,10 +1,13 @@
 import unittest
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 
+from pypdf import PdfReader
 from streamlit.testing.v1 import AppTest
 
-from mesure_cadastrale import GEODE, surface_dessinee
+from export_pdf import creer_pdf_estimation
+from mesure_cadastrale import GEODE, mesurer_dessins, surface_dessinee
 
 
 def rectangle(x=4.84, y=45.75):
@@ -21,13 +24,24 @@ class MesureCadastraleTests(unittest.TestCase):
         self.assertEqual(surface_dessinee([contour, contour]), surface_dessinee([contour]))
         self.assertAlmostEqual(surface_dessinee([contour, rectangle(x=4.85)]), 200, delta=0.10)
         self.assertEqual(surface_dessinee([]), 0)
+        surface, trace = mesurer_dessins([contour, contour, rectangle(x=4.85)])
+        self.assertAlmostEqual(surface, 200, delta=0.1)
+        self.assertEqual(trace['type'], 'MultiPolygon')
+        self.assertEqual(len(trace['coordinates']), 2)
 
     def test_report_automatique_du_total_ventile_et_du_parking(self):
-        parcelle = {'geometry': rectangle()['geometry'], 'insee': '69387', 'section': 'AB', 'numero': '0123', 'prefixe': '000'}
+        emprise = rectangle()['geometry']
+        parking = rectangle(x=4.8402)['geometry']
+        parcelle = {'geometry': emprise, 'insee': '69387', 'section': 'AB', 'numero': '0123', 'prefixe': '000',
+                    'commune': 'Lyon', 'recherche': 'Point dans la parcelle'}
         app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / 'parcours_express.py'))
         with patch('saisie_adresse.saisir_adresse', return_value=('12 rue Test', {'libelle': '12 rue Test'})), \
              patch('mesure_cadastrale.parcelles_a_l_adresse', return_value=[parcelle]), \
-             patch('mesure_cadastrale.carte_mesure', side_effect=lambda _, cle: 100 if cle.endswith('_local') else 45):
+             patch('cadastre.parcelles_a_l_adresse', return_value=[parcelle]), \
+             patch('mise_a_jour_simple.synchroniser_dgfip', return_value={}), \
+             patch('mise_a_jour_simple.synchroniser_taux', return_value={}), \
+             patch('mesure_cadastrale.carte_mesure', side_effect=lambda _, cle: (100, emprise) if cle.endswith('_local') else (45, parking)), \
+             patch('mesure_cadastrale.st_folium') as carte_resultat:
             app.run()
             next(b for b in app.button if b.label == 'Charger la carte du bien').click().run()
             self.assertFalse(app.exception, [x.value for x in app.exception])
@@ -41,3 +55,18 @@ class MesureCadastraleTests(unittest.TestCase):
                         'PK2 · Stationnement non couvert': 45}
             for libelle, valeur in attendus.items():
                 self.assertEqual(next(n.value for n in app.number_input if n.label == libelle), valeur)
+
+            next(s for s in app.selectbox if s.label == 'Catégorie du local').select('BUR2').run()
+            next(b for b in app.button if b.label == 'Calculer mon estimation').click().run()
+            self.assertFalse(app.exception, [x.value for x in app.exception])
+            dossier = app.session_state['_calcul_express']
+            self.assertEqual(dossier['mesures']['plan']['emprise'], emprise)
+            self.assertEqual(dossier['mesures']['plan']['pk2'], parking)
+            self.assertTrue(any('300,00 m² de surface bâtie mesurée' in v.value for v in app.markdown))
+            carte = carte_resultat.call_args.args[0]
+            self.assertIn('Stationnement non couvert', carte.get_root().render())
+            page = PdfReader(BytesIO(creer_pdf_estimation(dossier))).pages[-1]
+            texte = ' '.join(page.extract_text().split())
+            for attendu in ('Tracés des surfaces mesurées', '300,00 m² de surface bâtie mesurée',
+                            '45,00 m² mesurés', 'P1 · 240,00 m²', 'INSEE 69387'):
+                self.assertIn(attendu, texte)

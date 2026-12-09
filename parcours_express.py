@@ -25,7 +25,7 @@ from export_pdf import creer_pdf_estimation
 from saisie_declaration import afficher_declaration
 from frais_gestion import afficher_frais
 from montants import euro_arrondi
-from mesure_cadastrale import afficher_mesures
+from mesure_cadastrale import afficher_mesures, afficher_plan_mesures
 from exoneration_neuf import exon_neuf_non_habitation
 from planchonnement_saisie import montant_facultatif, preparer_planchonnement, valider_corrections
 from reforme_2017 import reconstituer_reforme
@@ -475,6 +475,7 @@ else:
     )
     with declaration:
         afficher_declaration('6660-rev', calcule)
+    afficher_plan_mesures(calcule.get('mesures') or {}, calcule['surfaces'])
     with st.expander('Détail des cotisations, du calcul et des sources'):
         if result:
             st.table([{'Taxe': ligne['taxe'], 'Base': euro(ligne['base_taxable']),

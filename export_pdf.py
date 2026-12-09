@@ -8,9 +8,11 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import cm
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, KeepTogether, PageBreak
 
-from presentation_pdf import ENCRE, GRASSE, GRIS, LIGNE, MARGE_HAUTE, NORMALE, PALE
+from presentation_pdf import ENCRE, GRASSE, GRIS, LARGEUR, LIGNE, MARGE_HAUTE, NORMALE, PALE
 from presentation_pdf import habiller_rapport, styles_rapport, synthese_pdf
 from moteur import TAXES_AVANT_2021
+from plan_mesures import NOTE_MESURES, TITRE_MESURES, details_mesures, legende_plan, reference_plan
+from plan_mesures_pdf import dessin_plan_mesures
 
 
 def _nombre(value, decimals=2):
@@ -166,6 +168,16 @@ def creer_pdf_estimation(dossier):
                     f" = <b>{_nombre(calcul['montant'])} EUR</b>.", styles['PetitTF']))
         story.append(Paragraph('Frais calculables : '+_nombre(frais['frais'])+' EUR.', styles['CorpsTF']))
     story.append(Paragraph('Ce document sert au contrôle des étapes de simulation ; il ne remplace pas l’avis fiscal, la fiche d’évaluation cadastrale ni la vérification des régimes particuliers.',styles['PetitTF']))
+    mesures = dossier.get('mesures') or {}
+    plan = mesures.get('plan')
+    if plan:
+        story.extend([PageBreak(), Paragraph(TITRE_MESURES, styles['TitreTF']),
+                      Paragraph(_texte(reference_plan(plan)), styles['PetitTF']), Spacer(1, 9),
+                      dessin_plan_mesures(plan, LARGEUR),
+                      Paragraph(_texte(legende_plan(plan)), styles['PetitTF']), Spacer(1, 12)])
+        for libelle, texte in details_mesures(mesures, dossier['surfaces']):
+            story.append(Paragraph(f'<b>{_texte(libelle)}</b> · {_texte(texte)}', styles['CorpsTF']))
+        story.append(Paragraph(NOTE_MESURES, styles['PetitTF']))
     pdf.build(story, onFirstPage=habiller_rapport, onLaterPages=habiller_rapport)
     sortie = buffer.getvalue()
     if not sortie.startswith(b'%PDF'):
