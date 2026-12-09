@@ -41,7 +41,7 @@ def montant_pdf(valeur, suffixe=' €'):
 
 
 def synthese_pdf(annee, nature, adresse, reference, profil, lignes, sous_total, frais,
-                 valeur_locative=None, reserve=''):
+                 valeur_locative=None, reserve='', *, hors_teom=False):
     def paragraphe(texte, taille=10, couleur=ENCRE, gras=False, alignement=0):
         style = ParagraphStyle('Synthese', fontName=GRASSE if gras else NORMALE,
                                fontSize=taille, leading=taille * 1.3, textColor=couleur,
@@ -50,9 +50,11 @@ def synthese_pdf(annee, nature, adresse, reference, profil, lignes, sous_total, 
 
     total = frais.get('total') if frais else None
     if total is not None:
-        montant, libelle = total, 'Total estimé, frais de gestion inclus'
+        montant = total
+        libelle = 'Estimation hors TEOM, frais inclus' if hors_teom else 'Total estimé, frais de gestion inclus'
     elif sous_total is not None:
-        montant, libelle = sous_total, 'Cotisations estimées hors frais'
+        montant = sous_total
+        libelle = 'Estimation hors TEOM et hors frais' if hors_teom else 'Cotisations estimées hors frais'
     elif valeur_locative is not None:
         montant, libelle = valeur_locative, 'Valeur locative estimée'
     else:
@@ -83,10 +85,11 @@ def synthese_pdf(annee, nature, adresse, reference, profil, lignes, sous_total, 
                     for nom, base, taux, cotisation in lignes])
     if not lignes:
         tableau.append([paragraphe('Cotisations indisponibles', 9), '—', '—', '—'])
-    tableau.append(['Sous-total des cotisations', '', '', montant_pdf(sous_total)])
+    perimetre = ' hors TEOM' if hors_teom else ''
+    tableau.append(['Sous-total des cotisations' + perimetre, '', '', montant_pdf(sous_total)])
     libelle_frais = 'Frais de gestion estimés' if not frais or total is not None else 'Frais de gestion calculables'
-    tableau.append([libelle_frais, '', '', montant_pdf(frais.get('frais') if frais else None)])
-    tableau.append(['Total estimé avec frais', '', '', euro_arrondi(total) if total is not None else '—'])
+    tableau.append([libelle_frais + perimetre, '', '', montant_pdf(frais.get('frais') if frais else None)])
+    tableau.append(['Total estimé avec frais' + perimetre, '', '', euro_arrondi(total) if total is not None else '—'])
     tab = Table(tableau, colWidths=[7.6 * cm, 3.1 * cm, 2.5 * cm, 3.7 * cm], hAlign='LEFT')
     tab.setStyle(TableStyle([
         ('BACKGROUND', (0, 0), (-1, 0), ENCRE), ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),

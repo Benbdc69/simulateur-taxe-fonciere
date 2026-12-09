@@ -4,6 +4,7 @@ comme une cotisation définitive. Les données publiques sont synchronisées à 
 """
 from __future__ import annotations
 from contextlib import nullcontext
+from hashlib import sha256
 import json
 import os
 from datetime import datetime
@@ -22,6 +23,8 @@ from imports_dgfip import PAGE as PAGE_DGFIP
 from mise_a_jour_simple import (ouvrir_referentiel as lire_ref, synchroniser_dgfip, synchroniser_taux,
                                synchroniser_taux_historiques)
 from export_pdf import creer_pdf_estimation
+from plan_mesures_pdf import charger_photo_aerienne
+from presentation_pdf import LARGEUR
 from saisie_declaration import afficher_declaration
 from frais_gestion import afficher_frais
 from montants import euro_arrondi
@@ -55,7 +58,8 @@ def normaliser_identite(parcelle, adresse, ref):
 
 def calculer_dossier(ref, ref_initial, bien, categorie, surfaces, annee, construction_nouvelle=False,
                     annee_achevement=None, historique="inconnu", corrections_planchonnement=None,
-                    *, base_2016=None, localisation_2017=None, avec_replis=True, total_sans_ventilation=False):
+                    *, base_2016=None, localisation_2017=None, taux_teom=None,
+                    avec_replis=True, total_sans_ventilation=False):
     """Calcule l’estimation et le planchonnement à partir de la base 2016."""
     exo = exon_neuf_non_habitation(annee, annee_achevement, construction_nouvelle)
     reconstitution = historique == 'ancien' and base_2016 is not None and 2017 <= annee <= 2026
@@ -72,6 +76,9 @@ def calculer_dossier(ref, ref_initial, bien, categorie, surfaces, annee, constru
         rates = {cle: resoudre(ref, code, annee, cle, repli=False) for cle in taxes}
         neutral, neutral_message = neutralisation_automatique(
             ref, dep, com, annee, code, bien['prefixe'], taxes=taxes)
+    if taux_teom is not None:
+        rates['teom'] = {'taux': taux_teom, 'annee_source': annee, 'decalage': 0,
+                         'source': 'Avis d’imposition · Taux saisi pour le local', 'zonage_confirme': True}
     # Une part dont le taux est explicitement nul ne requiert pas de base taxable.
     taxes = {cle: label for cle, label in taxes.items()
              if not rates.get(cle) or rates[cle]['taux'] != 0 or (neutral or {}).get(cle)}
@@ -87,6 +94,7 @@ def calculer_dossier(ref, ref_initial, bien, categorie, surfaces, annee, constru
         if taux[key] is None: missing.append('taux : ' + label)
     weighted = sum(float(surfaces.get(k,0)) * w for k,w in COEFF_SURFACES.items())
     result = None
+    resultat_hors_teom = None
     reforme = None
     corrections = corrections_planchonnement or {}
     if reconstitution:
@@ -116,7 +124,13 @@ def calculer_dossier(ref, ref_initial, bien, categorie, surfaces, annee, constru
     if not missing:
         result = estimation(surfaces, tarif, loc, coeffs, taux, abattements=exo['taux'],
                             planchonnements=planch['corrections'], taxes=taxes)
-    return {'result':result,'partial':partial,'missing':missing,'taux':rates,'exoneration_neuf':exo,'planchonnement':planch,
+    elif set(missing) <= {'taux : ' + TAXES['teom'], 'neutralisation : ' + TAXES['teom']}:
+        taxes_hors_teom = {cle: label for cle, label in taxes.items() if cle != 'teom'}
+        if taxes_hors_teom:
+            resultat_hors_teom = estimation(surfaces, tarif, loc, coeffs, taux, abattements=exo['taux'],
+                                           planchonnements=planch['corrections'], taxes=taxes_hors_teom)
+    return {'result':result,'resultat_hors_teom':resultat_hors_teom,'partial':partial,'missing':missing,
+            'taux':rates,'exoneration_neuf':exo,'planchonnement':planch,
             'neutralisations':neutral,'neutral_warnings':neutral_warnings, 'reforme_2017':reforme,
             'messages':{'secteur':sec_message,'localisation':loc_message,
                         'neutralisation':neutral_message,'localisation_annee':loc_year}}
@@ -154,10 +168,14 @@ def actualiser_si_necessaire(annee, bien, *, valeurs=True, taux=True, taux_histo
 
 def finaliser(candidat, categorie, surfaces, annee, construction_nouvelle=False, annee_achevement=None,
               historique="inconnu", corrections_planchonnement=None, *, base_2016=None,
-              localisation_2017=None, mesures=None):
+              localisation_2017=None, taux_teom=None, mesures=None):
     adresse_result, parcelle = candidat
     ref = lire_ref()
     bien = normaliser_identite(parcelle, adresse_result, ref)
+    if taux_teom is not None:
+        parcelle_avis = st.session_state.get('_express_parcelle_teom', {})
+        if any(bien[cle] != parcelle_avis.get(cle) for cle in ('code_insee', 'prefixe', 'section', 'numero')):
+            taux_teom = None
     initial = json.loads(BASE.read_text(encoding='utf-8'))
     total_sans_ventilation = bool((mesures or {}).get('surface_batie')) and not (surfaces.get('P1') or surfaces.get('P2'))
     with st.spinner('Calcul à partir des barèmes et taux disponibles…'):
@@ -165,7 +183,7 @@ def finaliser(candidat, categorie, surfaces, annee, construction_nouvelle=False,
             return calculer_dossier(ref_actif, initial, bien, categorie, surfaces, annee,
                                    construction_nouvelle, annee_achevement, historique,
                                    corrections_planchonnement, base_2016=base_2016,
-                                   localisation_2017=localisation_2017, avec_replis=avec_replis,
+                                   localisation_2017=localisation_2017, taux_teom=taux_teom, avec_replis=avec_replis,
                                    total_sans_ventilation=total_sans_ventilation)
 
         res = calculer(ref)
@@ -180,14 +198,30 @@ def finaliser(candidat, categorie, surfaces, annee, construction_nouvelle=False,
                 issues.extend(actualiser_si_necessaire(2017, bien, taux=False))
                 ref = lire_ref()
             res = calculer(ref, avec_replis=True)
+    plan = (mesures or {}).get('plan')
+    photo_aerienne = None
+    if plan:
+        with st.spinner('Chargement de la vue aérienne pour le rapport PDF…'):
+            photo_aerienne = charger_photo_aerienne(plan, LARGEUR)
     st.session_state['_calcul_express']={
         'bien':bien,'adresse':adresse_result['libelle'], 'adresse_declaree':adresse_result,
         'street_view': url_street_view(adresse_result, parcelle),
         'categorie':categorie,'annee':annee, 'construction_nouvelle':construction_nouvelle, 'annee_achevement':annee_achevement,
         'historique':historique,
-        'surfaces':surfaces,'mesures':mesures or {},'analyse':res,'sync_incidents':issues}
+        'surfaces':surfaces,'mesures':mesures or {},'photo_aerienne':photo_aerienne,
+        'analyse':res,'sync_incidents':issues}
     st.session_state.pop('_brouillon_preaudit', None)
     st.session_state.pop('_parcelles_attente',None)
+
+
+def modifier_informations():
+    dossier = st.session_state.pop('_calcul_express')
+    if 'taux : ' + TAXES['teom'] in dossier['analyse']['missing']:
+        cle_teom = st.session_state.get('_express_cle_teom')
+        if cle_teom and st.session_state.get('_express_parcelle_teom') != dossier['bien']:
+            st.session_state.pop(cle_teom, None)
+        st.session_state['_express_teom_a_completer'] = cle_teom
+        st.session_state['_express_parcelle_teom'] = dossier['bien']
 
 
 st.markdown('''<style>
@@ -269,6 +303,17 @@ def afficher_saisie():
         st.markdown('#### 3 · Préciser l’année et l’historique')
         st.caption('L’année est celle de l’avis que vous souhaitez estimer. Les informations historiques permettent de préciser les correctifs applicables.')
         annee=int(st.number_input('Année d’imposition',key=cle_calcul('express_annee'), min_value=2017, max_value=2026, value=2026, step=1, format='%d', help='Choisissez l’année d’imposition de l’avis, pas l’année de déclaration ou d’achat. Le moteur couvre 2017 à 2026 ; les règles à partir de 2027 ne sont pas encore intégrées.'))
+        bien_saisi = repr((mode_recherche, reference, adresse, adresse_selectionnee, annee)).encode()
+        cle_teom = cle_calcul(f'express_teom_{sha256(bien_saisi).hexdigest()[:16]}')
+        st.session_state['_express_cle_teom'] = cle_teom
+        taux_teom = ''
+        if st.session_state.get('_express_teom_a_completer') == cle_teom:
+            with st.expander('Taux de TEOM figurant sur votre avis (facultatif)', expanded=True):
+                taux_teom = st.text_input(
+                    'Taux de TEOM (%)', key=cle_teom,
+                    help='Reprenez le taux de la colonne « Ordures ménagères » sur l’avis du local pour cette année. '
+                         'Saisissez 0 uniquement si vous avez vérifié que le local n’est pas soumis à la TEOM.',
+                )
         construction_nouvelle=st.checkbox('Construction nouvelle, reconstruction ou addition de construction (hors habitation)', value=initial.get('construction_nouvelle', False),key=cle_calcul('express_neuf'),
             help='Cochez uniquement pour une construction nouvelle, une reconstruction ou une addition de construction, pas pour un simple achat ou changement de locataire. Exonération temporaire de 40 % de la part communale et des taxes additionnelles éligibles (GEMAPI, TSE et syndicats sans fiscalité propre), sous conditions.')
         annee_achevement=None
@@ -309,7 +354,7 @@ def afficher_saisie():
                 for i,(cle,libelle) in enumerate(plan_taxes.items()):
                     with cols_plan[i % 2]:
                         corrections_brutes[cle] = st.text_input(libelle+' · correction de base (€)', value='', key=cle_calcul(f'plan_{cle}_{annee}'), placeholder='ex. -125,50', help='Montant signé de correction de base imposable pour cette taxe et cette année, justifié par votre fiche fiscale. Vide = inconnu ; 0 = correction nulle confirmée. Ce champ ne reçoit ni le montant de taxe payé ni un taux.')
-        signature=json.dumps([mode_recherche,reference,adresse,adresse_selectionnee,categorie,surfaces,mesures,annee,construction_nouvelle,annee_achevement,historique,corrections_brutes,base_brute,localisation_brute],sort_keys=True)
+        signature=json.dumps([mode_recherche,reference,adresse,adresse_selectionnee,categorie,surfaces,mesures,annee,construction_nouvelle,annee_achevement,historique,corrections_brutes,base_brute,localisation_brute,taux_teom],sort_keys=True)
         if st.session_state.get('_express_saisie') != signature:
             st.session_state.pop('_calcul_express',None)
             st.session_state.pop('_parcelles_attente',None)
@@ -337,8 +382,11 @@ def afficher_saisie():
                 localisation_2017 = montant_facultatif(localisation_brute, 'Coefficient de localisation 2017')
                 if localisation_2017 is not None and not 0.5 <= localisation_2017 <= 1.5:
                     raise ValueError('Le coefficient de localisation 2017 doit être compris entre 0,5 et 1,5.')
-                donnees_historiques = {
-                    'base_2016': base_2016, 'localisation_2017': localisation_2017,
+                taux_teom_valide = montant_facultatif(taux_teom, 'Taux de TEOM')
+                if taux_teom_valide is not None and not 0 <= taux_teom_valide <= 100:
+                    raise ValueError('Le taux de TEOM doit être compris entre 0 et 100 %.')
+                parametres_fiscaux = {
+                    'base_2016': base_2016, 'localisation_2017': localisation_2017, 'taux_teom': taux_teom_valide,
                 }
             except ValueError as exc:
                 st.error(str(exc))
@@ -355,7 +403,7 @@ def afficher_saisie():
                                 'categorie':categorie,'surfaces':surfaces,'annee':annee,
                                 'construction_nouvelle':construction_nouvelle,'annee_achevement':annee_achevement,
                                 'historique':historique,'corrections_planchonnement':corrections_validees,
-                                'donnees_historiques':donnees_historiques, 'mesures':mesures}
+                                'parametres_fiscaux':parametres_fiscaux, 'mesures':mesures}
                     else:
                         options=[adresse_selectionnee] if adresse_selectionnee is not None else adresses(adresse)
                         if not options:
@@ -375,12 +423,12 @@ def afficher_saisie():
                             elif len(cand)==1 and cand[0][1].get('recherche')=='Point dans la parcelle' and not importe:
                                 finaliser(cand[0], categorie, surfaces, annee, construction_nouvelle,
                                           annee_achevement, historique, corrections_validees,
-                                          mesures=mesures, **donnees_historiques)
+                                          mesures=mesures, **parametres_fiscaux)
                                 st.rerun()
                             else:
                                 st.session_state['_parcelles_attente']={
                                     'candidats':cand,'categorie':categorie,'surfaces':surfaces,'annee':annee,'construction_nouvelle':construction_nouvelle,'annee_achevement':annee_achevement,'historique':historique,'corrections_planchonnement':corrections_validees,
-                                    'donnees_historiques':donnees_historiques, 'mesures':mesures}
+                                    'parametres_fiscaux':parametres_fiscaux, 'mesures':mesures}
                 except Exception as exc:
                     st.error('Recherche cadastrale momentanément indisponible : '+str(exc))
 
@@ -403,9 +451,8 @@ def afficher_saisie():
             if st.button('Obtenir le résultat',type='primary',use_container_width=True,disabled=selection is None):
                 try:
                     finaliser(candidats[selection],pending['categorie'],pending['surfaces'],pending['annee'],pending.get('construction_nouvelle',False),pending.get('annee_achevement'),pending.get('historique','inconnu'),pending.get('corrections_planchonnement',{}),
-                              base_2016=pending.get('donnees_historiques', {}).get('base_2016'),
-                              localisation_2017=pending.get('donnees_historiques', {}).get('localisation_2017'),
-                              mesures=pending.get('mesures'))
+                              mesures=pending.get('mesures'),
+                              **pending.get('parametres_fiscaux', pending.get('donnees_historiques', {})))
                     st.rerun()
                 except Exception as exc:
                     st.error('Le calcul n’a pas pu être finalisé : '+str(exc))
@@ -420,29 +467,48 @@ else:
         if cle.startswith(('express_', 'plan_')) and not cle.endswith('_chercher_commune'):
             st.session_state[cle] = st.session_state[cle]
     st.title('Votre estimation')
-    analyse=calcule['analyse']; result=analyse['result']; partial=analyse['partial']
+    analyse=calcule['analyse']; partial=analyse['partial']
+    hors_teom = bool(analyse.get('resultat_hors_teom'))
+    result = analyse['result'] or analyse.get('resultat_hors_teom')
     reforme = analyse.get('reforme_2017')
     st.caption(f"Local professionnel · {calcule['adresse']} · {calcule['annee']} · {calcule['categorie']}")
     bien = calcule['bien']
     st.caption(f"Parcelle {bien['section']} {bien['numero']} · {bien['commune']}")
     afficher_lien_street_view(calcule.get('street_view') or url_street_view(calcule.get('adresse_declaree')))
-    st.button('Modifier mes informations', on_click=st.session_state.pop, args=('_calcul_express', None))
+    st.button('Modifier mes informations', on_click=modifier_informations)
     synthese = st.container()
     rapport, declaration = st.columns(2)
     frais = None
     if result:
         frais = afficher_frais({ligne['cle']: ligne['montant'] for ligne in result['lignes']},
-                               calcule['annee'], TAXES, euro, cle_calcul('frais_teom_express'))
+                               calcule['annee'], TAXES_AVANT_2021, euro, cle_calcul('frais_teom_express'),
+                               perimetre='hors TEOM' if hors_teom else '')
     with synthese:
         if result:
             total = frais.get('total') if frais else None
             if total is not None:
-                st.metric('Taxe foncière estimée, frais inclus', euro_arrondi(total))
+                titre = 'Estimation hors TEOM, frais inclus' if hors_teom else 'Taxe foncière estimée, frais inclus'
+                st.metric(titre, euro_arrondi(total))
                 st.caption(f"Cotisations hors frais {euro(result['total_hors_frais'])} · Frais {euro(frais['frais'])}")
                 if 'taxes_speciales' in frais['lignes']:
                     st.caption(f"Frais sur les taxes spéciales estimés à {frais['lignes']['taxes_speciales']['taux']} %.")
             else:
-                st.metric('Taxe foncière estimée hors frais', euro_arrondi(result['total_hors_frais']))
+                titre = 'Estimation hors TEOM et hors frais' if hors_teom else 'Taxe foncière estimée hors frais'
+                st.metric(titre, euro_arrondi(result['total_hors_frais']))
+            if hors_teom:
+                if 'taux : ' + TAXES['teom'] in analyse['missing']:
+                    st.info('Le taux de TEOM est indisponible pour le local. Pour le reprendre depuis votre avis, '
+                            'cliquez sur « Modifier mes informations » puis ouvrez « Taux de TEOM figurant sur votre avis ».')
+                else:
+                    taux = pct(analyse['taux']['teom']['taux'])
+                    st.info(f'Le taux de TEOM disponible est de {taux}. Le coefficient de neutralisation manque '
+                            'pour calculer son montant.')
+            else:
+                teom = next((ligne for ligne in result['lignes'] if ligne['cle'] == 'teom'), None)
+                if teom and teom['taux_pct'] > 0:
+                    st.caption(f"TEOM incluse · {euro_arrondi(teom['montant'])} au taux de {pct(teom['taux_pct'])}.")
+                elif (analyse['taux'].get('teom') or {}).get('taux') == 0:
+                    st.caption('TEOM · 0 € au taux de 0 %.')
         else:
             if partial['valeur_locative_brute'] is not None:
                 st.metric('Valeur locative brute estimée', euro_arrondi(partial['valeur_locative_brute']))
@@ -464,10 +530,12 @@ else:
             st.caption('Planchonnement intégré à l’estimation.')
         if planch.get('reserve'):
             st.warning(planch['reserve'])
-    actions_preaudit({**calcule, 'frais': frais})
+    cle_frais = 'frais_hors_teom' if hors_teom else 'frais'
+    dossier_export = {**calcule, cle_frais: frais}
+    actions_preaudit(dossier_export)
     rapport.download_button(
         'Télécharger mon estimation en PDF',
-        data=creer_pdf_estimation({**calcule, 'frais': frais}),
+        data=creer_pdf_estimation(dossier_export),
         file_name=f"estimation_taxe_fonciere_{calcule['annee']}_{bien['code_insee']}.pdf",
         mime='application/pdf',
         use_container_width=True,
@@ -505,7 +573,7 @@ else:
             st.caption('Construction nouvelle : exonération de 40 % appliquée aux composantes éligibles.')
         elif exo.get('a_verifier'):
             st.caption('Construction nouvelle : régime antérieur à 2021 à vérifier selon l’année simulée.')
-        stale = [f"{v['annee_source']} · {TAXES[k]}" for k, v in analyse['taux'].items()
+        stale = [f"{v['annee_source']} · {TAXES_AVANT_2021[k]}" for k, v in analyse['taux'].items()
                  if v and v.get('decalage', 0) > 0]
         if stale:
             st.caption('Taux antérieurs : '+', '.join(stale)+'.')

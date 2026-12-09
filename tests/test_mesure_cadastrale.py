@@ -1,13 +1,17 @@
 import unittest
 from io import BytesIO
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
+from PIL import Image
 from pypdf import PdfReader
+import requests
 from streamlit.testing.v1 import AppTest
 
 from export_pdf import creer_pdf_estimation
 from mesure_cadastrale import GEODE, mesurer_dessins, surface_dessinee
+from plan_mesures_pdf import HAUTEUR_CARTE, VERS_CARTE, charger_photo_aerienne
+from presentation_pdf import LARGEUR
 
 
 def rectangle(x=4.84, y=45.75):
@@ -15,6 +19,12 @@ def rectangle(x=4.84, y=45.75):
     _, nord, _ = GEODE.fwd(x, y, 0, 10)
     return {'type': 'Feature', 'geometry': {'type': 'Polygon',
             'coordinates': [[(x, y), (est, y), (est, nord), (x, nord), (x, y)]]}}
+
+
+def image_jpeg(taille):
+    image = BytesIO()
+    Image.new('RGB', taille, '#888866').save(image, format='JPEG')
+    return image.getvalue()
 
 
 class MesureCadastraleTests(unittest.TestCase):
@@ -29,17 +39,39 @@ class MesureCadastraleTests(unittest.TestCase):
         self.assertEqual(trace['type'], 'MultiPolygon')
         self.assertEqual(len(trace['coordinates']), 2)
 
+    def test_photo_ign_cadree_sur_les_mesures_et_repli_si_indisponible(self):
+        plan = {'emprise': rectangle()['geometry'], 'pk2': rectangle(x=4.8402)['geometry']}
+        taille = (round(LARGEUR * 2.5), round(HAUTEUR_CARTE * 2.5))
+        photo = image_jpeg(taille)
+        with patch('plan_mesures_pdf.requests.get', return_value=Mock(content=photo)) as appel:
+            self.assertEqual(charger_photo_aerienne(plan, LARGEUR), photo)
+        params = appel.call_args.kwargs['params']
+        self.assertEqual(params['LAYERS'], 'ORTHOIMAGERY.ORTHOPHOTOS')
+        self.assertEqual(params['CRS'], 'EPSG:3857')
+        self.assertEqual((params['WIDTH'], params['HEIGHT']), taille)
+        gauche, bas, droite, haut = map(float, params['BBOX'].split(','))
+        for trace in plan.values():
+            for lon, lat in trace['coordinates'][0]:
+                x, y = VERS_CARTE.transform(lon, lat)
+                self.assertTrue(gauche < x < droite and bas < y < haut)
+        with patch('plan_mesures_pdf.requests.get', side_effect=requests.Timeout):
+            self.assertIsNone(charger_photo_aerienne(plan, LARGEUR))
+        with patch('plan_mesures_pdf.requests.get', return_value=Mock(content=b'<ServiceException/>')):
+            self.assertIsNone(charger_photo_aerienne(plan, LARGEUR))
+
     def test_report_automatique_du_total_ventile_et_du_parking(self):
         emprise = rectangle()['geometry']
         parking = rectangle(x=4.8402)['geometry']
         parcelle = {'geometry': emprise, 'insee': '69387', 'section': 'AB', 'numero': '0123', 'prefixe': '000',
                     'commune': 'Lyon', 'recherche': 'Point dans la parcelle'}
+        photo = image_jpeg((round(LARGEUR * 2.5), round(HAUTEUR_CARTE * 2.5)))
         app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / 'parcours_express.py'))
         with patch('saisie_adresse.saisir_adresse', return_value=('12 rue Test', {'libelle': '12 rue Test'})), \
              patch('mesure_cadastrale.parcelles_a_l_adresse', return_value=[parcelle]), \
              patch('cadastre.parcelles_a_l_adresse', return_value=[parcelle]), \
              patch('mise_a_jour_simple.synchroniser_dgfip', return_value={}), \
              patch('mise_a_jour_simple.synchroniser_taux', return_value={}), \
+             patch('plan_mesures_pdf.requests.get', return_value=Mock(content=photo)), \
              patch('mesure_cadastrale.carte_mesure', side_effect=lambda _, cle: (100, emprise) if cle.endswith('_local') else (45, parking)), \
              patch('mesure_cadastrale.st_folium') as carte_resultat:
             app.run()
@@ -68,5 +100,9 @@ class MesureCadastraleTests(unittest.TestCase):
             page = PdfReader(BytesIO(creer_pdf_estimation(dossier))).pages[-1]
             texte = ' '.join(page.extract_text().split())
             for attendu in ('Tracés des surfaces mesurées', '300,00 m² de surface bâtie mesurée',
-                            '45,00 m² mesurés', 'P1 · 240,00 m²', 'INSEE 69387'):
+                            '45,00 m² mesurés', 'P1 · 240,00 m²', 'INSEE 69387', 'Photographie aérienne © IGN'):
                 self.assertIn(attendu, texte)
+            self.assertIn((round(LARGEUR * 2.5), round(HAUTEUR_CARTE * 2.5)),
+                          [image.image.size for image in page.images])
+            sans_photo = PdfReader(BytesIO(creer_pdf_estimation({**dossier, 'photo_aerienne': None}))).pages[-1]
+            self.assertIn('Fond photographique IGN indisponible', sans_photo.extract_text())

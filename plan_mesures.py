@@ -6,6 +6,8 @@ TRACE_PARCELLE = 'Parcelle cadastrale', '#9B5812', None
 TRACE_BATIMENT = 'Emprise du bâtiment', BLEU_AXENS, '#BED6E3'
 TRACE_PARKING = 'Stationnement non couvert', '#21664E', '#B6DBC9'
 TITRE_MESURES = 'Tracés des surfaces mesurées'
+COUCHE_PHOTO_AERIENNE = 'ORTHOIMAGERY.ORTHOPHOTOS'
+SOURCE_PHOTO_AERIENNE = 'Photographie aérienne © IGN – Géoplateforme'
 NOTE_MESURES = 'Mesures indicatives sur la carte IGN. Pour chaque mesure, les zones qui se chevauchent sont comptées une seule fois.'
 
 

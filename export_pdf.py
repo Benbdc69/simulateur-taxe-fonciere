@@ -11,7 +11,8 @@ from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, Tabl
 from presentation_pdf import ENCRE, GRASSE, GRIS, LARGEUR, LIGNE, MARGE_HAUTE, NORMALE, PALE
 from presentation_pdf import habiller_rapport, styles_rapport, synthese_pdf
 from moteur import TAXES_AVANT_2021
-from plan_mesures import NOTE_MESURES, TITRE_MESURES, details_mesures, legende_plan, reference_plan
+from plan_mesures import (NOTE_MESURES, SOURCE_PHOTO_AERIENNE, TITRE_MESURES,
+                          details_mesures, legende_plan, reference_plan)
 from plan_mesures_pdf import dessin_plan_mesures
 
 
@@ -28,8 +29,9 @@ def _texte(value):
 def creer_pdf_estimation(dossier):
     """Retourne les octets PDF pour un dossier issu de ``finaliser``."""
     analyse = dossier['analyse']
-    result = analyse.get('result')
-    frais = dossier.get('frais')
+    hors_teom = bool(analyse.get('resultat_hors_teom'))
+    result = analyse.get('result') or analyse.get('resultat_hors_teom')
+    frais = dossier.get('frais_hors_teom' if hors_teom else 'frais')
     reforme = analyse.get('reforme_2017')
     planch = analyse.get('planchonnement', {})
     partial = analyse['partial']
@@ -49,21 +51,25 @@ def creer_pdf_estimation(dossier):
               for ligne in (result or {}).get('lignes', ())]
     parcelle = ' '.join(str(bien.get(cle) or '') for cle in ('prefixe', 'section', 'numero')).strip()
     reserve = planch.get('reserve') or 'Estimation sous réserve des paramètres cadastraux et des régimes particuliers.'
+    if hors_teom:
+        reserve = ('La TEOM et les frais correspondants sont exclus de ce montant. '
+                   'Le calcul de la TEOM reste à compléter. ' + reserve)
+    elif not result:
+        reserve = 'Cotisations indisponibles. Les paramètres fiscaux requis sont détaillés en annexe.'
     story = synthese_pdf(
         dossier['annee'], 'Local professionnel', dossier.get('adresse'),
         f"Parcelle {parcelle} · INSEE {bien.get('code_insee', '—')}",
         f"Catégorie {dossier['categorie']} · Déclaration 6660-REV",
         lignes, result.get('total_hors_frais') if result else None, frais,
         partial.get('valeur_locative_brute'),
-        'Cotisations indisponibles : les paramètres fiscaux requis sont détaillés en annexe.'
-        if not result else reserve,
+        reserve, hors_teom=hors_teom,
     )
     story.extend([PageBreak(), Paragraph('Annexe — détail du calcul', styles['TitreTF'])])
     exo = analyse.get('exoneration_neuf', {})
     if dossier.get('construction_nouvelle'):
         story.append(Paragraph('<b>Construction nouvelle :</b> oui ; année d’achèvement : '+_texte(dossier.get('annee_achevement')), styles['CorpsTF']))
         story.append(Paragraph('Exonération de 40 % sur la part communale et les taxes additionnelles éligibles (GEMAPI, TSE et syndicats sans fiscalité propre) : '+('appliquée' if exo.get('active') else 'non appliquée ('+_texte(exo.get('raison'))+')'), styles['PetitTF']))
-    if not result and analyse.get('missing'):
+    if analyse.get('missing'):
         story.append(Paragraph('<b>Données manquantes :</b> '+_texte(', '.join(analyse['missing'])),
                                styles['PetitTF']))
     story.extend([Paragraph('<b>Paramètres de calcul</b>',styles['Heading3']),
@@ -149,12 +155,15 @@ def creer_pdf_estimation(dossier):
             source_taux = (analyse.get('taux') or {}).get(line.get('cle')) or {}
             millesime = source_taux.get('annee_source', dossier.get('annee'))
             cb = [Paragraph('<b>'+_texte(line.get('taxe',''))+'</b>  (taux millésime '+_texte(millesime)+')',styles['CorpsTF'])]
+            if line['cle'] == 'teom' and source_taux.get('source'):
+                cb.append(Paragraph(_texte(source_taux.get('source')), styles['CalculTF']))
             cb.append(Paragraph('Assiette '+_nombre(assiette)+' EUR x neutralisation '+_nombre(line.get('coefficient_neutralisation'),6)+' = base neutralisée <b>'+_nombre(line.get('base_neutralisee'))+' EUR</b>.',styles['CalculTF']))
             cb.append(Paragraph('Base neutralisée '+_nombre(line.get('base_neutralisee'))+' EUR + correction de planchonnement signée '+_nombre(line.get('correction_planchonnement'))+' EUR = base avant exonération <b>'+_nombre(line.get('base_avant_abattement'))+' EUR</b>.',styles['CalculTF']))
             cb.append(Paragraph('Base avant exonération '+_nombre(line.get('base_avant_abattement'))+' EUR x (1 - '+_nombre(line.get('abattement_pct'))+' %) = base taxable <b>'+_nombre(line.get('base_taxable'))+' EUR</b>.',styles['CalculTF']))
             cb.append(Paragraph('Base taxable '+_nombre(line.get('base_taxable'))+' EUR x taux '+_nombre(line.get('taux_pct'))+' % = cotisation <b>'+_nombre(line.get('montant'))+' EUR</b>.',styles['CalculTF']))
             story.append(KeepTogether(cb+[Spacer(1,5)]))
-        story.append(Paragraph('<b>Total des composantes avant frais : '+_nombre(result.get('total_hors_frais'))+' EUR</b>.', styles['CorpsTF']))
+        libelle = 'Sous-total hors TEOM et hors frais' if hors_teom else 'Total des composantes avant frais'
+        story.append(Paragraph(f'<b>{libelle} : {_nombre(result.get("total_hors_frais"))} EUR</b>.', styles['CorpsTF']))
         story.append(Paragraph('Les opérations sont effectuées par le moteur avec les valeurs numériques non arrondies ; le présent rapport arrondit leur affichage à deux décimales. Une correction de planchonnement affichée à zéro ne démontre pas qu’aucun planchonnement n’est applicable.',styles['PetitTF']))
     else:
         story.append(Paragraph('Aucune cotisation détaillée ne peut être affichée : les taux, tarifs, neutralisations ou autres paramètres requis sont incomplets.',styles['PetitTF']))
@@ -171,9 +180,11 @@ def creer_pdf_estimation(dossier):
     mesures = dossier.get('mesures') or {}
     plan = mesures.get('plan')
     if plan:
+        photo = dossier.get('photo_aerienne')
+        source = SOURCE_PHOTO_AERIENNE if photo else 'Fond photographique IGN indisponible · Tracés seuls'
         story.extend([PageBreak(), Paragraph(TITRE_MESURES, styles['TitreTF']),
                       Paragraph(_texte(reference_plan(plan)), styles['PetitTF']), Spacer(1, 9),
-                      dessin_plan_mesures(plan, LARGEUR),
+                      dessin_plan_mesures(plan, LARGEUR, photo), Paragraph(source, styles['PetitTF']),
                       Paragraph(_texte(legende_plan(plan)), styles['PetitTF']), Spacer(1, 12)])
         for libelle, texte in details_mesures(mesures, dossier['surfaces']):
             story.append(Paragraph(f'<b>{_texte(libelle)}</b> · {_texte(texte)}', styles['CorpsTF']))

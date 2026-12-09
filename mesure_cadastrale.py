@@ -12,7 +12,7 @@ import streamlit as st
 from streamlit_folium import st_folium
 
 from cadastre import adresses, parcelles_a_l_adresse
-from plan_mesures import (NOTE_MESURES, TITRE_MESURES, TRACE_PARCELLE, couches_plan,
+from plan_mesures import (COUCHE_PHOTO_AERIENNE, NOTE_MESURES, TITRE_MESURES, TRACE_PARCELLE, couches_plan,
                           details_mesures, legende_plan, reference_plan)
 from recherche_bien import identifier_par_reference, libelle_parcelle
 from session_calcul import cle_calcul
@@ -44,7 +44,7 @@ def surface_dessinee(dessins):
 def carte_ign(bornes):
     ouest, sud, est, nord = bornes
     carte = folium.Map(location=[(sud+nord)/2, (ouest+est)/2], tiles=None, max_zoom=20, control_scale=True)
-    folium.TileLayer(WMTS.format(couche='ORTHOIMAGERY.ORTHOPHOTOS', format_image='jpeg'), name='Photo aérienne IGN',
+    folium.TileLayer(WMTS.format(couche=COUCHE_PHOTO_AERIENNE, format_image='jpeg'), name='Photo aérienne IGN',
                      attr='IGN – Géoplateforme', max_native_zoom=19, max_zoom=20).add_to(carte)
     folium.TileLayer(WMTS.format(couche='GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2', format_image='png'), name='Plan IGN',
                      attr='IGN – Géoplateforme', max_native_zoom=19, max_zoom=20, show=False).add_to(carte)
