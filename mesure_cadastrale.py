@@ -150,7 +150,7 @@ def afficher_mesures(mode, reference, adresse, selection):
             return
         cle_carte = f'{cle}_{identifiant}_{choix}'
         local, *onglets_surfaces = st.tabs([
-            'Emprise du local',
+            'Emprise du local P1/P2',
             *(f'{code} · {trace[0]}' for code, trace in TRACES_SURFACES_DIRECTES.items()),
         ])
         with local:

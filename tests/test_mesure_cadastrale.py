@@ -83,7 +83,7 @@ class MesureCadastraleTests(unittest.TestCase):
                 next(champ for champ in app.text_input if champ.label == label).input(valeur)
             next(b for b in app.button if b.label == 'Charger la carte du bien').click().run()
             self.assertFalse(app.exception, [x.value for x in app.exception])
-            self.assertEqual([tab.label for tab in app.tabs], ['Emprise du local', 'P3 · Surfaces secondaires non couvertes',
+            self.assertEqual([tab.label for tab in app.tabs], ['Emprise du local P1/P2', 'P3 · Surfaces secondaires non couvertes',
                                                               'PK1 · Stationnement couvert', 'PK2 · Stationnement non couvert'])
             self.assertTrue({'Reporter dans P3', 'Reporter dans PK1'}.isdisjoint(b.label for b in app.button))
             dessins.update(p3=(50, secondaire), pk1=(30, couvert))
