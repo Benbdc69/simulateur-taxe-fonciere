@@ -12,8 +12,8 @@ import streamlit as st
 from streamlit_folium import st_folium
 
 from cadastre import adresses, parcelles_a_l_adresse
-from plan_mesures import (COUCHE_PHOTO_AERIENNE, NOTE_MESURES, TITRE_MESURES, TRACE_PARCELLE, couches_plan,
-                          details_mesures, legende_plan, reference_plan)
+from plan_mesures import (COUCHE_PHOTO_AERIENNE, NOTE_MESURES, TITRE_MESURES, TRACE_PARCELLE,
+                          TRACES_SURFACES_DIRECTES, couches_plan, details_mesures, legende_plan, reference_plan)
 from recherche_bien import identifier_par_reference, libelle_parcelle
 from session_calcul import cle_calcul
 
@@ -21,6 +21,13 @@ GEODE = Geod(ellps='WGS84')
 WMTS = ('https://data.geopf.fr/wmts?SERVICE=WMTS&VERSION=1.0.0&REQUEST=GetTile'
         '&LAYER={couche}&STYLE=normal&TILEMATRIXSET=PM&FORMAT=image/{format_image}'
         '&TILEMATRIX={{z}}&TILEROW={{y}}&TILECOL={{x}}')
+CONSIGNES_MESURE = {
+    'P3': 'Tracez les surfaces secondaires à ciel ouvert rattachées au local, par exemple une aire de stockage '
+          'extérieure. Pour le stationnement, utilisez les onglets PK1 ou PK2.',
+    'PK1': 'Tracez les zones de stationnement couvertes rattachées au local. Si elles sont réparties sur plusieurs '
+           'niveaux, vérifiez la surface totale à partir de vos plans.',
+    'PK2': 'Tracez les zones de stationnement non couvertes rattachées au local. Vous pouvez dessiner plusieurs zones.',
+}
 
 
 def mesurer_dessins(dessins):
@@ -142,7 +149,10 @@ def afficher_mesures(mode, reference, adresse, selection):
         if choix is None:
             return
         cle_carte = f'{cle}_{identifiant}_{choix}'
-        local, parking = st.tabs(['Emprise du local', 'Stationnement non couvert'])
+        local, *onglets_surfaces = st.tabs([
+            'Emprise du local',
+            *(f'{code} · {trace[0]}' for code, trace in TRACES_SURFACES_DIRECTES.items()),
+        ])
         with local:
             st.write('Tracez la partie du bâtiment occupée par le local. Utilisez les outils polygone ou rectangle à gauche de la carte.')
             emprise, trace_emprise = carte_mesure(parcelles[choix], cle_carte + '_local')
@@ -161,22 +171,25 @@ def afficher_mesures(mode, reference, adresse, selection):
                         st.write(f'P2 · Solde de la surface couverte : **{p2:g} m²**')
                         st.button('Reporter P1 et P2 dans l’estimation', key=cle_carte + '_report_local',
                                   on_click=reporter_surfaces, args=({'P1': p1, 'P2': p2},))
-        with parking:
-            st.write('Tracez les zones de stationnement non couvertes rattachées au local. Vous pouvez dessiner plusieurs zones.')
-            pk2, trace_pk2 = carte_mesure(parcelles[choix], cle_carte + '_parking')
-            if pk2 > 0:
-                st.metric('Stationnement non couvert mesuré', f'{pk2:g} m²')
-                if pk2 <= 1_000_000:
-                    st.button('Reporter dans PK2', key=cle_carte + '_report_pk2',
-                              on_click=reporter_surfaces, args=({'PK2': pk2},))
         mesures = {}
+        traces = {}
         if 0 < total <= 1_000_000:
             mesures.update(surface_batie=total, emprise=float(emprise), niveaux=int(niveaux))
-        if 0 < pk2 <= 1_000_000:
-            mesures['pk2'] = float(pk2)
+            traces['emprise'] = trace_emprise
+        for code, onglet in zip(TRACES_SURFACES_DIRECTES, onglets_surfaces):
+            with onglet:
+                st.write(CONSIGNES_MESURE[code])
+                cle_surface = code.lower()
+                suffixe_carte = 'parking' if code == 'PK2' else cle_surface
+                surface, trace = carte_mesure(parcelles[choix], f'{cle_carte}_{suffixe_carte}')
+                if surface > 0:
+                    st.metric(f'Surface mesurée en {code}', f'{surface:g} m²')
+                if 0 < surface <= 1_000_000:
+                    st.button(f'Reporter dans {code}', key=f'{cle_carte}_report_{cle_surface}',
+                              on_click=reporter_surfaces, args=({code: surface},))
+                    mesures[cle_surface] = float(surface)
+                    traces[cle_surface] = trace
         if mesures:
             parcelle = {k: parcelles[choix].get(k) for k in ('insee', 'prefixe', 'section', 'numero', 'geometry')}
-            mesures['plan'] = {'parcelle': parcelle,
-                               'emprise': trace_emprise if 'surface_batie' in mesures else None,
-                               'pk2': trace_pk2 if 'pk2' in mesures else None}
+            mesures['plan'] = {'parcelle': parcelle, **traces}
         return mesures

@@ -4,7 +4,11 @@ from identite_axens import BLEU_AXENS
 
 TRACE_PARCELLE = 'Parcelle cadastrale', '#9B5812', None
 TRACE_BATIMENT = 'Emprise du bâtiment', BLEU_AXENS, '#BED6E3'
-TRACE_PARKING = 'Stationnement non couvert', '#21664E', '#B6DBC9'
+TRACES_SURFACES_DIRECTES = {
+    'P3': ('Surfaces secondaires non couvertes', '#68438A', '#E2D4EE'),
+    'PK1': ('Stationnement couvert', '#A32950', '#F3CBDA'),
+    'PK2': ('Stationnement non couvert', '#21664E', '#B6DBC9'),
+}
 TITRE_MESURES = 'Tracés des surfaces mesurées'
 COUCHE_PHOTO_AERIENNE = 'ORTHOIMAGERY.ORTHOPHOTOS'
 SOURCE_PHOTO_AERIENNE = 'Photographie aérienne © IGN – Géoplateforme'
@@ -13,11 +17,12 @@ NOTE_MESURES = 'Mesures indicatives sur la carte IGN. Pour chaque mesure, les zo
 
 def couches_plan(plan):
     parcelle = plan.get('parcelle') or {}
-    return [(trace, geometrie) for trace, geometrie in (
+    couches = [
         (TRACE_PARCELLE, parcelle.get('geometry')),
         (TRACE_BATIMENT, plan.get('emprise')),
-        (TRACE_PARKING, plan.get('pk2')),
-    ) if geometrie]
+    ]
+    couches.extend((trace, plan.get(code.lower())) for code, trace in TRACES_SURFACES_DIRECTES.items())
+    return [(trace, geometrie) for trace, geometrie in couches if geometrie]
 
 
 def reference_plan(plan):
@@ -27,7 +32,9 @@ def reference_plan(plan):
 
 
 def legende_plan(plan):
-    couleurs = {TRACE_PARCELLE: 'Ocre', TRACE_BATIMENT: 'Bleu', TRACE_PARKING: 'Vert'}
+    couleurs = {TRACE_PARCELLE: 'Ocre', TRACE_BATIMENT: 'Bleu',
+                TRACES_SURFACES_DIRECTES['P3']: 'Violet', TRACES_SURFACES_DIRECTES['PK1']: 'Rose',
+                TRACES_SURFACES_DIRECTES['PK2']: 'Vert'}
     return '  ·  '.join(f'{couleurs[trace]} – {trace[0].lower()}' for trace, _ in couches_plan(plan))
 
 
@@ -50,7 +57,9 @@ def details_mesures(mesures, surfaces):
             details.append(('Surfaces saisies', f'P1 · {format_surface(p1)}   /   P2 · {format_surface(p2)}'))
         else:
             details.append(('Ventilation', 'P1 et P2 à renseigner.'))
-    if plan.get('pk2'):
-        details.append(('Stationnement non couvert', f"{format_surface(mesures['pk2'])} mesurés. "
-                        f"Surface saisie en PK2 · {format_surface(surfaces.get('PK2', 0))}."))
+    for code, (libelle, _, _) in TRACES_SURFACES_DIRECTES.items():
+        cle = code.lower()
+        if plan.get(cle):
+            details.append((libelle, f'{format_surface(mesures[cle])} mesurés. '
+                            f'Surface saisie en {code} · {format_surface(surfaces.get(code, 0))}.'))
     return details
